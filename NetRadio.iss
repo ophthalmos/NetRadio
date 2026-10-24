@@ -40,20 +40,19 @@ MinVersion=10.0.14393
 SetupMutex=NetRadioSetupMutex
 
 [Files]
-Source: "bin\Release\net10.0-windows7.0\NetRadio.exe"; DestDir: "{app}"; Permissions: users-modify; Flags: ignoreversion
-Source: "bin\Release\net10.0-windows7.0\{#MyAppName}.dll"; DestDir: "{app}"; Permissions: users-modify; Flags: ignoreversion
-Source: "bin\Release\net10.0-windows7.0\{#MyAppName}.runtimeconfig.json"; DestDir: "{app}"; Permissions: users-modify; Flags: ignoreversion
-Source: "bin\Release\net10.0-windows7.0\bass.dll"; DestDir: "{app}"; Permissions: users-modify; Flags: ignoreversion
-Source: "bin\Release\net10.0-windows7.0\bassflac.dll"; DestDir: "{app}"; Permissions: users-modify; Flags: ignoreversion
-Source: "bin\Release\net10.0-windows7.0\bassopus.dll"; DestDir: "{app}"; Permissions: users-modify; Flags: ignoreversion
-Source: "bin\Release\net10.0-windows7.0\basshls.dll"; DestDir: "{app}"; Permissions: users-modify; Flags: ignoreversion
-Source: "bin\Release\net10.0-windows7.0\Bass.Net.dll"; DestDir: "{app}"; Permissions: users-modify; Flags: ignoreversion
-Source: "bin\Release\net10.0-windows7.0\de\NetRadio.resources.dll"; DestDir: "{app}\de"; Permissions: users-modify; Flags: ignoreversion
-Source: "bin\Release\net10.0-windows7.0\es\NetRadio.resources.dll"; DestDir: "{app}\es"; Permissions: users-modify; Flags: ignoreversion
-Source: "bin\Release\net10.0-windows7.0\fr\NetRadio.resources.dll"; DestDir: "{app}\fr"; Permissions: users-modify; Flags: ignoreversion
-Source: "Lizenzvereinbarung.txt"; DestDir: "{app}"; Permissions: users-modify;
-Source: "LicenseAgreement.txt"; DestDir: "{app}"; Permissions: users-modify;
-Source: "NetRadio.pdf"; DestDir: "{app}"; Permissions: users-modify;
+Source: "bin\Release\net10.0-windows7.0\NetRadio.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "bin\Release\net10.0-windows7.0\{#MyAppName}.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "bin\Release\net10.0-windows7.0\{#MyAppName}.runtimeconfig.json"; DestDir: "{app}"; Flags: ignoreversion
+Source: "bin\Release\net10.0-windows7.0\bass.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "bin\Release\net10.0-windows7.0\bassflac.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "bin\Release\net10.0-windows7.0\bassopus.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "bin\Release\net10.0-windows7.0\basshls.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "bin\Release\net10.0-windows7.0\de\NetRadio.resources.dll"; DestDir: "{app}\de"; Flags: ignoreversion
+Source: "bin\Release\net10.0-windows7.0\es\NetRadio.resources.dll"; DestDir: "{app}\es"; Flags: ignoreversion
+Source: "bin\Release\net10.0-windows7.0\fr\NetRadio.resources.dll"; DestDir: "{app}\fr"; Flags: ignoreversion
+Source: "Lizenzvereinbarung.txt"; DestDir: "{app}";
+Source: "LicenseAgreement.txt"; DestDir: "{app}";
+Source: "NetRadio.pdf"; DestDir: "{app}";
 Source: "img\isdonate.bmp"; Flags: dontcopy
 
 [Icons]
@@ -64,6 +63,7 @@ Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppName}.exe"
 Type: filesandordirs; Name: "{group}"
 Type: files; Name: "{app}\{#MyAppName}.exe.config"
 Type: files; Name: "{app}\bass_aac.dll"
+Type: files; Name: "{app}\Bass.Net.dll"
 
 [Languages]
 ; Die Namen sind bewusst die Kultur-Codes der Programmsprachen: {language} wird unten

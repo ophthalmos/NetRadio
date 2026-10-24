@@ -18,10 +18,10 @@ $languages = "de", "fr", "es"
 # Texte, die absichtlich in keiner Sprachdatei stehen (Markennamen, sprachneutrale Angaben,
 # Designer-Platzhalter, die zur Laufzeit sofort überschrieben werden)
 $ignore = @(
-    "NetRadio", "OK", "URL", "GNU", "Homepage", "Miniplayer", "MiniPlayer (Esc)",
+    "NetRadio", "OK", "URL", "Homepage", "Miniplayer", "MiniPlayer (Esc)",
     "Deutsch", "English", "Español", "Français", # Eigennamen der Sprachen — erscheinen bewusst in der jeweiligen Sprache
     "Wilhelm Happe, Kiel, Germany", "github.com/ophthalmos/NetRadio", "radio-browser.info",
-    "www.netradio.info/app", "www.radio42.com/bass", "www.un4seen.com",
+    "www.netradio.info/app", "www.un4seen.com",
     "frmBrowser", "frmStationInfo", "label1", "statusStrip", "WaitWindow", "name", "row" # Designer-Platzhalter
 )
 

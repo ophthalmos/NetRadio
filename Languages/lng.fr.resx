@@ -147,6 +147,7 @@ Glisser-déposer (souris)</value></data>
 
   <!-- Info-Tab -->
   <data name="Update Notification" xml:space="preserve"><value>Notification de mise à jour</value></data>
+  <data name="General Public License" xml:space="preserve"><value>GNU General</value></data>
   <data name="The program is distributed under the terms of the\nGeneral Public License version 3 or later." xml:space="preserve"><value>Distribué selon les termes de la GNU General
 Public License version 3 ou ultérieure.</value></data>
   <data name="Open Source:" xml:space="preserve"><value>Open source :</value></data>
@@ -159,10 +160,10 @@ Public License version 3 ou ultérieure.</value></data>
   <data name="No update information." xml:space="preserve"><value>Aucune information de mise à jour.</value></data>
   <data name="Developing high quality applications takes a lot of time.\nYou can show your appreciation by making a donation." xml:space="preserve"><value>Développer des applications de qualité prend du temps.
 Tu peux montrer ton soutien en faisant un don.</value></data>
-  <data name="Acknowledgments\nNetRadio uses libraries for streaming and audio playback:\nbass.dll © Un4seen Dev. Ltd.,\nbass.net.dll © radio42," xml:space="preserve"><value>Remerciements
-Bibliothèques utilisées pour le streaming et l'audio :
-bass.dll © Un4seen Dev. Ltd.,
-bass.net.dll © radio42,</value></data>
+  <data name="Acknowledgments\nNetRadio uses an external library for streaming and audio:\nbass.dll © Un4seen Dev. Ltd.," xml:space="preserve"><value>Remerciements
+Bibliothèque externe utilisée pour le streaming et l'audio :
+bass.dll © Un4seen Dev. Ltd.,</value></data>
+  <data name="BASS is free for non-commercial use." xml:space="preserve"><value>BASS est gratuit pour un usage non commercial.</value></data>
   <data name="Author/Copyright:" xml:space="preserve"><value>Auteur/Copyright :</value></data>
   <data name="Project Website:" xml:space="preserve"><value>Site du projet :</value></data>
   <data name="Donate with PayPal:" xml:space="preserve"><value>Don via PayPal :</value></data>

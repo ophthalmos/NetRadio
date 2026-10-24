@@ -323,6 +323,10 @@ public partial class FrmMain : Form
         saveFileDialog.Filter = Lng.T(saveFileDialog.Filter); // Dialog-Komponenten sind keine Controls, Lng.Apply erreicht sie nicht
         openFileDialog.Filter = Lng.T(openFileDialog.Filter);
         lblUpdate.Text = Lng.T("Current version:") + " " + strVersion; // die Zuweisung aus dem Konstruktoranfang lag vor der Sprachinitialisierung
+        // Im Lizenzsatz ist der Name der Lizenz bis zum Satzende der Link; wo er beginnt, hängt von der Übersetzung ab
+        var gplStart = linkLblGpl.Text.IndexOf(Lng.T("General Public License"), StringComparison.Ordinal);
+        var gplEnd = linkLblGpl.Text.TrimEnd().TrimEnd('.').Length;
+        linkLblGpl.LinkArea = gplStart >= 0 && gplEnd > gplStart ? new LinkArea(gplStart, gplEnd - gplStart) : new LinkArea(0, linkLblGpl.Text.Length);
         cbUiLanguage.SelectedIndex = Math.Max(0, Array.IndexOf(_languageCodes, _settings.Language));
 
         // Wird immer angewendet: Beim ersten Start (keine Config-Dateien) gelten damit die Defaults aus AppSettings
@@ -694,7 +698,6 @@ public partial class FrmMain : Form
                 if (_tagInfo is { } tags)
                 {
                     var changed = tags.UpdateFromMeta(meta);
-                    LegacyTagCompare.AfterMeta(channel, meta, tags, changed, LogEvent); // Vergleichsphase
                     if (changed) { BeginInvoke(UpdateTagDisplay); }
                 }
             }
@@ -711,7 +714,6 @@ public partial class FrmMain : Form
             if (_tagInfo is { } tags)
             {
                 var found = tags.ReadFromChannel(channel);
-                LegacyTagCompare.AfterOggChange(channel, tags, found, LogEvent); // Vergleichsphase
                 if (found) { BeginInvoke(UpdateTagDisplay); }
             }
         }
@@ -792,7 +794,6 @@ public partial class FrmMain : Form
 
         lblAuthor.Text = "© 2015-" + Utilities.GetBuildDate().ToString("yyyy") + " Wilhelm Happe";
         lbUn4SeenVersion.Text = $"(v{Bass.BASS_GetVersion(4)})";
-        lblRadio42Version.Text = $"(v{LegacyTagCompare.BassNetVersion})"; // entfällt mit Bass.Net
         List<string> devicelist = [];
         var defaultDevice = -1;
         BASS_DEVICEINFO? info;
@@ -2481,7 +2482,7 @@ public partial class FrmMain : Form
             using StreamWriter sw = new(filePath, false, Encoding.UTF8);
             for (var i = 0; i < historyLV.Columns.Count; i++) // Spaltenüberschriften
             {
-                sw.Write($"\"{historyLV.Columns[i].Text}\"");
+                sw.Write(Utilities.CsvField(historyLV.Columns[i].Text));
                 if (i < historyLV.Columns.Count - 1) { sw.Write(";"); }
             }
             sw.WriteLine();
@@ -2490,7 +2491,7 @@ public partial class FrmMain : Form
                 for (var i = 0; i < item.SubItems.Count; i++)
                 {
                     if (i == 0 && item.Tag != null) { sw.Write($"\"{DateTime.ParseExact(item.Tag.ToString() ?? string.Empty, longDateFormat, CultureInfo.InvariantCulture).ToString(readDateFormat)}\""); }
-                    else { sw.Write($"\"{item.SubItems[i].Text}\""); }
+                    else { sw.Write(Utilities.CsvField(item.SubItems[i].Text)); } // Titel stammen vom Sender und können " ; oder Zeilenumbrüche enthalten
                     if (i < item.SubItems.Count - 1) { sw.Write(";"); }
                 }
                 sw.WriteLine();
@@ -3100,7 +3101,6 @@ public partial class FrmMain : Form
             }
 
             var tagsFound = _tagInfo.ReadFromChannel(_stream);
-            LegacyTagCompare.AfterStart(_stream, _tagInfo, tagsFound, LogEvent); // Vergleichsphase
             if (tagsFound)
             {
                 var streamFormat = GetStreamFormatName(); // ersetzt "???" bei Typen ohne Kurznamen (FLAC-in-OGG, HLS, ...)
@@ -3983,7 +3983,7 @@ public partial class FrmMain : Form
         if (timerLevel.Enabled) { tcMain.SelectedIndex = 6; }
     }
 
-    private void LinkLabeGNU_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e) => Utilities.StartLink(this, "https://www.gnu.org/licenses/");
+    private void LinkLblGpl_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e) => Utilities.StartLink(this, "https://www.gnu.org/licenses/gpl-3.0.html");
 
     private void DgvStations_CellBeginEdit(object sender, DataGridViewCellCancelEventArgs e)
     {
@@ -4169,14 +4169,14 @@ public partial class FrmMain : Form
                 historyLV.Items.Clear();
                 foreach (var line in File.ReadLines(openFileDialog.FileName).Skip(1)) // Alle Zeilen einlesen, erste (Header) überspringen
                 {
-                    var values = line.Split(';');
-                    var time = DateTime.ParseExact(values[0].Trim('"'), readDateFormat, CultureInfo.InvariantCulture);
+                    var values = Utilities.SplitCsvLine(line); // versteht "" und ; im Titel, liest auch ältere Dateien ohne verdoppelte Anführungszeichen
+                    var time = DateTime.ParseExact(values[0], readDateFormat, CultureInfo.InvariantCulture);
                     var item = new ListViewItem(time.ToString("HH:mm:ss"))
                     {
                         Tag = time.ToString(longDateFormat),
-                        ToolTipText = values.Length > 1 ? values[1].Trim('"') : string.Empty
+                        ToolTipText = values.Count > 1 ? values[1] : string.Empty
                     };
-                    for (var i = 1; i < values.Length; i++) { item.SubItems.Add(values[i].Trim('"')); }
+                    for (var i = 1; i < values.Count; i++) { item.SubItems.Add(values[i]); }
                     historyLV.Items.Add(item);
                 }
                 histoyClearButton.Enabled = historyExportButton.Enabled = historyLV.Items.Count > 0;
@@ -4220,7 +4220,7 @@ public partial class FrmMain : Form
 
     private void LinkLblUn4Seen_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e) => Utilities.StartLink(this, "https://www.un4seen.com/");
 
-    private void LinkLblRadio42_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e) => Utilities.StartLink(this, "https://www.radio42.com/bass/");
+    private void LinkLblBassLicense_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e) => Utilities.StartLink(this, "https://www.un4seen.com/bass.html#license");
 
 
     private void NotifyIcon_MouseClick(object sender, MouseEventArgs e)

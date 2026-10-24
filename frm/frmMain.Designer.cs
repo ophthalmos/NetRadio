@@ -179,14 +179,12 @@ namespace NetRadio
             label4 = new Label();
             label3 = new Label();
             tpInfo = new TabPage();
-            lblRadio42Version = new Label();
             lbUn4SeenVersion = new Label();
-            linkLblRadio42 = new LinkLabel();
             linkLblUn4Seen = new LinkLabel();
+            linkLblBassLicense = new LinkLabel();
             btnUpdateSettings = new Button();
             imageList = new ImageList(components);
-            linkLabeGNU = new LinkLabel();
-            label10 = new Label();
+            linkLblGpl = new LinkLabel();
             label9 = new Label();
             linkLabel1 = new LinkLabel();
             lblAuthor = new Label();
@@ -2139,13 +2137,11 @@ namespace NetRadio
             // 
             // tpInfo
             // 
-            tpInfo.Controls.Add(lblRadio42Version);
             tpInfo.Controls.Add(lbUn4SeenVersion);
-            tpInfo.Controls.Add(linkLblRadio42);
             tpInfo.Controls.Add(linkLblUn4Seen);
+            tpInfo.Controls.Add(linkLblBassLicense);
             tpInfo.Controls.Add(btnUpdateSettings);
-            tpInfo.Controls.Add(linkLabeGNU);
-            tpInfo.Controls.Add(label10);
+            tpInfo.Controls.Add(linkLblGpl);
             tpInfo.Controls.Add(label9);
             tpInfo.Controls.Add(linkLabel1);
             tpInfo.Controls.Add(lblAuthor);
@@ -2171,16 +2167,6 @@ namespace NetRadio
             tpInfo.ToolTipText = "Information (F11)";
             tpInfo.UseVisualStyleBackColor = true;
             // 
-            // lblRadio42Version
-            // 
-            lblRadio42Version.AutoSize = true;
-            lblRadio42Version.BackColor = System.Drawing.Color.White;
-            lblRadio42Version.Font = new System.Drawing.Font("Segoe UI", 9.5F);
-            lblRadio42Version.Location = new System.Drawing.Point(289, 274);
-            lblRadio42Version.Name = "lblRadio42Version";
-            lblRadio42Version.Size = new System.Drawing.Size(0, 17);
-            lblRadio42Version.TabIndex = 25;
-            // 
             // lbUn4SeenVersion
             // 
             lbUn4SeenVersion.AutoSize = true;
@@ -2190,19 +2176,6 @@ namespace NetRadio
             lbUn4SeenVersion.Name = "lbUn4SeenVersion";
             lbUn4SeenVersion.Size = new System.Drawing.Size(0, 17);
             lbUn4SeenVersion.TabIndex = 24;
-            // 
-            // linkLblRadio42
-            // 
-            linkLblRadio42.AutoSize = true;
-            linkLblRadio42.BackColor = System.Drawing.Color.White;
-            linkLblRadio42.Font = new System.Drawing.Font("Segoe UI", 9.5F);
-            linkLblRadio42.Location = new System.Drawing.Point(145, 274);
-            linkLblRadio42.Name = "linkLblRadio42";
-            linkLblRadio42.Size = new System.Drawing.Size(143, 17);
-            linkLblRadio42.TabIndex = 23;
-            linkLblRadio42.TabStop = true;
-            linkLblRadio42.Text = "www.radio42.com/bass";
-            linkLblRadio42.LinkClicked += LinkLblRadio42_LinkClicked;
             // 
             // linkLblUn4Seen
             // 
@@ -2216,6 +2189,19 @@ namespace NetRadio
             linkLblUn4Seen.TabStop = true;
             linkLblUn4Seen.Text = "www.un4seen.com";
             linkLblUn4Seen.LinkClicked += LinkLblUn4Seen_LinkClicked;
+            // 
+            // linkLblBassLicense
+            // 
+            linkLblBassLicense.AutoSize = true;
+            linkLblBassLicense.BackColor = System.Drawing.Color.White;
+            linkLblBassLicense.Font = new System.Drawing.Font("Segoe UI", 9.5F);
+            linkLblBassLicense.Location = new System.Drawing.Point(8, 274);
+            linkLblBassLicense.Name = "linkLblBassLicense";
+            linkLblBassLicense.Size = new System.Drawing.Size(232, 17);
+            linkLblBassLicense.TabIndex = 23;
+            linkLblBassLicense.TabStop = true;
+            linkLblBassLicense.Text = "BASS is free for non-commercial use.";
+            linkLblBassLicense.LinkClicked += LinkLblBassLicense_LinkClicked;
             // 
             // btnUpdateSettings
             // 
@@ -2243,29 +2229,19 @@ namespace NetRadio
             imageList.Images.SetKeyName(6, "18_graphic.png");
             imageList.Images.SetKeyName(7, "18_launch.png");
             // 
-            // linkLabeGNU
+            // linkLblGpl
             // 
-            linkLabeGNU.AutoSize = true;
-            linkLabeGNU.BackColor = System.Drawing.SystemColors.ControlLightLight;
-            linkLabeGNU.Font = new System.Drawing.Font("Segoe UI", 9.5F);
-            linkLabeGNU.Location = new System.Drawing.Point(303, 7);
-            linkLabeGNU.Name = "linkLabeGNU";
-            linkLabeGNU.Size = new System.Drawing.Size(36, 17);
-            linkLabeGNU.TabIndex = 20;
-            linkLabeGNU.TabStop = true;
-            linkLabeGNU.Text = "GNU";
-            linkLabeGNU.LinkClicked += LinkLabeGNU_LinkClicked;
-            // 
-            // label10
-            // 
-            label10.AutoSize = true;
-            label10.BackColor = System.Drawing.SystemColors.ControlLightLight;
-            label10.Font = new System.Drawing.Font("Segoe UI", 9.5F);
-            label10.Location = new System.Drawing.Point(8, 7);
-            label10.Name = "label10";
-            label10.Size = new System.Drawing.Size(300, 34);
-            label10.TabIndex = 19;
-            label10.Text = "The program is distributed under the terms of the\r\nGeneral Public License version 3 or later.";
+            linkLblGpl.AutoSize = true;
+            linkLblGpl.BackColor = System.Drawing.SystemColors.ControlLightLight;
+            linkLblGpl.Font = new System.Drawing.Font("Segoe UI", 9.5F);
+            linkLblGpl.LinkArea = new LinkArea(51, 41);
+            linkLblGpl.Location = new System.Drawing.Point(8, 7);
+            linkLblGpl.Name = "linkLblGpl";
+            linkLblGpl.Size = new System.Drawing.Size(300, 34);
+            linkLblGpl.TabIndex = 19;
+            linkLblGpl.TabStop = true;
+            linkLblGpl.Text = "The program is distributed under the terms of the\r\nGeneral Public License version 3 or later.";
+            linkLblGpl.LinkClicked += LinkLblGpl_LinkClicked;
             // 
             // label9
             // 
@@ -2377,7 +2353,7 @@ namespace NetRadio
             lblCredits.Name = "lblCredits";
             lblCredits.Size = new System.Drawing.Size(388, 72);
             lblCredits.TabIndex = 10;
-            lblCredits.Text = "Acknowledgments\r\nNetRadio uses libraries for streaming and audio playback:\r\nbass.dll © Un4seen Dev. Ltd.,\r\nbass.net.dll © radio42,";
+            lblCredits.Text = "Acknowledgments\r\nNetRadio uses an external library for streaming and audio:\r\nbass.dll © Un4seen Dev. Ltd.,";
             // 
             // lblHorizontalLine
             // 
@@ -2867,10 +2843,9 @@ namespace NetRadio
         private Button btnActions;
         private CheckBox cbActions;
         private Timer timerResume;
-        private Label label10;
+        private LinkLabel linkLblGpl;
         private Label label9;
         private LinkLabel linkLabel1;
-        private LinkLabel linkLabeGNU;
         private Panel panelLevel;
         private ImageList imageList;
         private TabPage tpMiniplayer;
@@ -2887,9 +2862,8 @@ namespace NetRadio
         private Button delAllHistoriesBtn;
         private OpenFileDialog openFileDialog;
         private GroupBox gbxModeSettings;
-        private LinkLabel linkLblRadio42;
         private LinkLabel linkLblUn4Seen;
-        private Label lblRadio42Version;
+        private LinkLabel linkLblBassLicense;
         private Label lbUn4SeenVersion;
         private Timer timerNotifyIcon;
         private GroupBox gbLanguage;

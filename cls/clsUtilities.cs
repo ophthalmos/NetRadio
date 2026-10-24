@@ -10,6 +10,7 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -219,11 +220,57 @@ internal partial class Utilities // internal is standard
         catch (Exception ex) when (ex is Win32Exception || ex is InvalidOperationException) { ErrTaskDialog(iWin, ex); }
     }
 
+    /// <summary>true nur für absolute http- oder https-Adressen. Für Links und Bilder aus fremden Quellen (z. B. radio-browser.info):
+    /// Netzwerkfreigaben (\\server\…) und file://-Pfade würden Windows sonst veranlassen, sich bei einem fremden Server
+    /// anzumelden (Preisgabe des Passwort-Hashs), andere Protokolle könnten Programme starten.</summary>
+    public static bool IsWebUrl(string? url) => Uri.TryCreate(url, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+
+    /// <summary>Ein CSV-Feld in Anführungszeichen; enthaltene Anführungszeichen werden verdoppelt, Zeilenumbrüche durch Leerzeichen ersetzt.</summary>
+    public static string CsvField(string? value) => "\"" + (value ?? string.Empty).ReplaceLineEndings(" ").Replace("\"", "\"\"") + "\"";
+
+    /// <summary>Zerlegt eine CSV-Zeile (Trennzeichen <paramref name="separator"/>, Felder optional in Anführungszeichen, "" = ").
+    /// Nachsichtig für ältere NetRadio-Dateien, in denen Anführungszeichen im Text nicht verdoppelt wurden: Ein einzelnes
+    /// Anführungszeichen beendet das Feld nur, wenn danach das Trennzeichen oder das Zeilenende folgt.</summary>
+    public static List<string> SplitCsvLine(string line, char separator = ';')
+    {
+        var fields = new List<string>();
+        var field = new StringBuilder();
+        var i = 0;
+        while (i <= line.Length)
+        {
+            if (i < line.Length && line[i] == '"')
+            {
+                i++; // öffnendes Anführungszeichen
+                while (i < line.Length)
+                {
+                    if (line[i] == '"')
+                    {
+                        if (i + 1 < line.Length && line[i + 1] == '"') { field.Append('"'); i += 2; continue; }   // "" = "
+                        if (i + 1 == line.Length || line[i + 1] == separator) { i++; break; }                     // Feldende
+                        field.Append('"'); i++; continue;                                                         // Altbestand: unverdoppeltes "
+                    }
+                    field.Append(line[i++]);
+                }
+                while (i < line.Length && line[i] != separator) { field.Append(line[i++]); } // Rest bis zum Trennzeichen (fehlerhafte Zeilen)
+            }
+            else
+            {
+                while (i < line.Length && line[i] != separator) { field.Append(line[i++]); }
+            }
+            fields.Add(field.ToString());
+            field.Clear();
+            i++; // Trennzeichen überspringen; nach dem letzten Feld endet die Schleife
+        }
+        return fields;
+    }
+
     public static void StartLink(IWin32Window? iWin, string url)
     {
         try
         {
-            if (Uri.IsWellFormedUriString(url, UriKind.Absolute))
+            // Nur http/https (und die fest eingebauten ms-settings-Seiten): Die Shell öffnet sonst auch file://-Pfade,
+            // Netzwerkfreigaben und Protokolle wie search-ms: – gefährlich bei Adressen aus fremden Quellen (radio-browser.info)
+            if (IsWebUrl(url) || url.StartsWith("ms-settings:", StringComparison.OrdinalIgnoreCase))
             {
                 ProcessStartInfo psi = new(url) { UseShellExecute = true };
                 Process.Start(psi);

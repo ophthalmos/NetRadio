@@ -38,12 +38,6 @@ internal sealed class StreamTags(string url)
     /// <summary>StreamUrl aus den Shoutcast-Metadaten (oft leer).</summary>
     public string MetaUrl { get; private set; } = string.Empty;
 
-    /// <summary>Unbearbeiteter StreamTitle der letzten Shoutcast-Metadaten (für Diagnose und Vergleich).</summary>
-    public string RawStreamTitle { get; private set; } = string.Empty;
-
-    /// <summary>true, wenn beim letzten <see cref="ReadFromChannel"/> schon Shoutcast-Metadaten vorlagen (für Diagnose und Vergleich).</summary>
-    public bool HadMeta { get; private set; }
-
     /// <summary>Bitrate in kbit/s aus icy-br, sonst von BASS gemessen; 0 = unbekannt.</summary>
     public int Bitrate { get; private set; }
 
@@ -84,8 +78,7 @@ internal sealed class StreamTags(string url)
         }
 
         var meta = Bass.BASS_ChannelGetTags(handle, BASSTag.BASS_TAG_META);
-        HadMeta = meta != IntPtr.Zero;
-        if (HadMeta) { return UpdateFromMeta(meta); }
+        if (meta != IntPtr.Zero) { return UpdateFromMeta(meta); }
 
         var comments = ReadStringList(Bass.BASS_ChannelGetTags(handle, BASSTag.BASS_TAG_OGG));
         if (comments.Count > 0) { return ApplyOggComments(comments); }
@@ -106,7 +99,6 @@ internal sealed class StreamTags(string url)
             if (eq <= 0) { continue; }
             var key = field[..eq].Trim();
             var value = field[(eq + 1)..].Trim().Trim('\'');
-            if (key.Equals("StreamTitle", StringComparison.OrdinalIgnoreCase)) { RawStreamTitle = value; }
             if (value.Length == 0) { continue; }
             if (key.Equals("StreamTitle", StringComparison.OrdinalIgnoreCase))
             {

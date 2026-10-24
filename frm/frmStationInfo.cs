@@ -1,6 +1,4 @@
 ﻿using System;
-using System.ComponentModel;
-using System.Diagnostics;
 using System.Windows.Forms;
 using NetRadio.cls;
 
@@ -21,7 +19,7 @@ public partial class FrmStationInfo : Form
         lblVotes.Text = votes;
         lblCodec.Text = codec.Length > 0 ? codec : Lng.T("unknown");
         lblBitrate.Text = bitrate.Equals("0") ? Lng.T("unknown") : bitrate;
-        if (favicon.Length > 0)
+        if (Utilities.IsWebUrl(favicon)) // nur http/https: eine Netzwerkfreigabe als „Favicon“ würde Windows sonst bei einem fremden Server anmelden
         {
             pictureBox.SizeMode = PictureBoxSizeMode.StretchImage;
             pictureBox.ImageLocation = favicon;
@@ -43,12 +41,7 @@ public partial class FrmStationInfo : Form
 
     private void LinkLblHomepage_MouseClick(object sender, MouseEventArgs e)
     {// LinkClicked-Event wird hier nicht verwendet, weil sonst Enter-Taste den Link startet!
-        try
-        {
-            ProcessStartInfo psi = new(linkLblHomepage.Text) { UseShellExecute = true };
-            Process.Start(psi);
-        }
-        catch (Exception ex) when (ex is Win32Exception || ex is InvalidOperationException) { Utilities.ErrTaskDialog(this, ex); }
+        Utilities.StartLink(this, linkLblHomepage.Text); // prüft auf http/https – die Adresse stammt aus radio-browser.info, wo jeder Sender eintragen kann
     }
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)

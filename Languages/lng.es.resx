@@ -147,6 +147,7 @@ Esc + Mayús cierra el programa (incluso en modo bandeja).</value></data>
 
   <!-- Info-Tab -->
   <data name="Update Notification" xml:space="preserve"><value>Aviso de actualizaciones</value></data>
+  <data name="General Public License" xml:space="preserve"><value>Licencia Pública General</value></data>
   <data name="The program is distributed under the terms of the\nGeneral Public License version 3 or later." xml:space="preserve"><value>Distribuido bajo la Licencia Pública General
 (GPL), versión 3 o posterior.</value></data>
   <data name="Open Source:" xml:space="preserve"><value>Código abierto:</value></data>
@@ -159,10 +160,10 @@ Esc + Mayús cierra el programa (incluso en modo bandeja).</value></data>
   <data name="No update information." xml:space="preserve"><value>No hay información de actualizaciones.</value></data>
   <data name="Developing high quality applications takes a lot of time.\nYou can show your appreciation by making a donation." xml:space="preserve"><value>Desarrollar aplicaciones de calidad lleva mucho tiempo.
 Puedes mostrar tu aprecio haciendo una donación.</value></data>
-  <data name="Acknowledgments\nNetRadio uses libraries for streaming and audio playback:\nbass.dll © Un4seen Dev. Ltd.,\nbass.net.dll © radio42," xml:space="preserve"><value>Agradecimientos
-Bibliotecas usadas para streaming y reproducción de audio:
-bass.dll © Un4seen Dev. Ltd.,
-bass.net.dll © radio42,</value></data>
+  <data name="Acknowledgments\nNetRadio uses an external library for streaming and audio:\nbass.dll © Un4seen Dev. Ltd.," xml:space="preserve"><value>Agradecimientos
+Biblioteca externa para streaming y reproducción de audio:
+bass.dll © Un4seen Dev. Ltd.,</value></data>
+  <data name="BASS is free for non-commercial use." xml:space="preserve"><value>BASS es gratuito para uso no comercial.</value></data>
   <data name="Author/Copyright:" xml:space="preserve"><value>Autor/Copyright:</value></data>
   <data name="Project Website:" xml:space="preserve"><value>Sitio del proyecto:</value></data>
   <data name="Donate with PayPal:" xml:space="preserve"><value>Donar con PayPal:</value></data>

@@ -10,10 +10,8 @@ using NetRadio.cls;
 
 namespace NetRadio;
 
-internal static partial class Program
+internal static class Program
 {
-    static partial void RegisterBass();
-
     private static Mutex? _singleMutex; // hält die Single-Instance-Sperre bis zum Prozessende (das OS räumt das Handle beim Beenden ab)
 
     /// <summary>Gibt den Single-Instance-Mutex frei — nötig vor Application.Restart(), denn die neue
@@ -38,7 +36,6 @@ internal static partial class Program
             {
                 if (File.Exists(dllPath))
                 {
-                    RegisterBass();  // BassNet.Registration("abc@xyz.com", "01234567890");
                     if (Bass.HiWord(Bass.BASS_GetVersion()) < Bass.BASSVERSION) { Utilities.MsgTaskDialog(null, "Wrong Bass Version!"); }
                     Application.Run(new FrmMain());
                 }
