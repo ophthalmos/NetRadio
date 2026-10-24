@@ -362,8 +362,6 @@ MigrationBackup/
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
 /bass.dll
-/Bass.Net.dll
-/Bass.Net.xml
 /bassflac.dll
 /basshls.dll
 /bassopus.dll
@@ -375,8 +373,6 @@ FodyWeavers.xsd
 /LICENSE.txt
 /NetRadio.docx
 /bassflac.dll
-/Bass.Net.xml
-/Bass.Net.dll
 /bass.dll
 /basshls.dll
 /bassopus.dll
@@ -395,3 +391,4 @@ FodyWeavers.xsd
 
 # Persönliche Claude-Code-Einstellungen (nicht auf GitHub)
 .claude/settings.local.json
+/NetRadio261.pdf
