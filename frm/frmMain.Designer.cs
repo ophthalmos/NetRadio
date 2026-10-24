@@ -220,6 +220,7 @@ namespace NetRadio
             exitToolStripMenuItem = new ToolStripMenuItem();
             timerVolume = new Timer(components);
             timerLevel = new Timer(components);
+            spectrumTimer = new Timer(components);
             timerPause = new Timer(components);
             timerCloseFinally = new Timer(components);
             saveFileDialog = new SaveFileDialog();
@@ -2580,6 +2581,11 @@ namespace NetRadio
             timerLevel.Interval = 32;
             timerLevel.Tick += TimerLevel_Tick;
             // 
+            // spectrumTimer
+            // 
+            spectrumTimer.Interval = 47;
+            spectrumTimer.Tick += SpectrumTick;
+            // 
             // timerPause
             // 
             timerPause.Interval = 30000;
@@ -2825,6 +2831,7 @@ namespace NetRadio
         private Label lblCredits;
         private Label lblHorizontalLine;
         private Timer timerLevel;
+        private Timer spectrumTimer;
         private PictureBox pbLevel;
         private PictureBox pbVolIcon;
         private Timer timerPause;

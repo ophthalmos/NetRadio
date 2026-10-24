@@ -7,7 +7,6 @@ using System.Runtime.InteropServices;
 using System.Threading; // Mutex
 using System.Windows.Forms;
 using NetRadio.cls;
-using Un4seen.Bass;
 
 namespace NetRadio;
 
@@ -40,7 +39,7 @@ internal static partial class Program
                 if (File.Exists(dllPath))
                 {
                     RegisterBass();  // BassNet.Registration("abc@xyz.com", "01234567890");
-                    if (Utils.HighWord(Bass.BASS_GetVersion()) < Bass.BASSVERSION) { Utilities.MsgTaskDialog(null, "Wrong Bass Version!"); }
+                    if (Bass.HiWord(Bass.BASS_GetVersion()) < Bass.BASSVERSION) { Utilities.MsgTaskDialog(null, "Wrong Bass Version!"); }
                     Application.Run(new FrmMain());
                 }
                 else

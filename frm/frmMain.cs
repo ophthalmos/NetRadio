@@ -21,8 +21,6 @@ using System.Text.Json;
 using System.Xml.Linq;
 using Microsoft.Win32;
 using NetRadio.cls;
-using Un4seen.Bass;
-using Un4seen.Bass.AddOn.Tags;
 
 namespace NetRadio;
 
@@ -80,7 +78,8 @@ public partial class FrmMain : Form
     private bool _recording = false;
     private string? _downloadFileName;
     private string? _channelFilename;
-    private TAG_INFO? _tagInfo;
+    private StreamTags? _tagInfo;
+    private string? _lastTagText; // zuletzt angezeigter Titel (UI-Thread), um wiederholte Metadaten zu ignorieren
     private SYNCPROC? _connectFail;
     private SYNCPROC? _deviceFail;
     private SYNCPROC? _metaSync;
@@ -130,7 +129,6 @@ public partial class FrmMain : Form
     private readonly string[] lvSortOrderArray = new string[3];
     private ListViewItem? lvItemHistory;
     private readonly CListViewItemComparer lviComparer = new();      // Sortierer für die ListView
-    private readonly BASSTimer spectrumTimer = new(); // Creates a new Timer instance using a default interval of 50ms => 20 Hz.
     private TimeSpan currPlayingTime = TimeSpan.Zero;
     private TimeSpan totalPlayingTime = TimeSpan.Zero;
     private readonly float _netPreBuff;
@@ -192,6 +190,7 @@ public partial class FrmMain : Form
         LogEvent("IsUserAdmin: " + NativeMethods.IsUserAnAdmin());  //.IsUserAdminManaged()); 
         var cores = Environment.ProcessorCount;
         LogEvent("ProcessorCount: " + cores);
+        Bass.BASS_SetConfig(BASSConfig.BASS_CONFIG_UNICODE, 1); // Gerätenamen als UTF-8 liefern (nur vor BASS_Init wirksam)
         Bass.BASS_SetConfigPtr(BASSConfig.BASS_CONFIG_NET_AGENT, _myUserAgentPtr);
         Bass.BASS_SetConfig(BASSConfig.BASS_CONFIG_NET_BUFFER, 2000); // The buffer length in milliseconds (default 5000)
         Bass.BASS_SetConfig(BASSConfig.BASS_CONFIG_NET_PREBUF, 50); // Percentage of the download buffer length(BASS_CONFIG_NET_BUFFER) should be filled before starting playback. The default is 75 %
@@ -416,8 +415,6 @@ public partial class FrmMain : Form
         cbAutostart.Checked = Utilities.IsAutoStartEnabled(appName, "\"" + appPath + "\"" + " -min");
         historyLV.ListViewItemSorter = lviComparer;
         _stationData.ListChanged += StationData_ListChanged;
-        spectrumTimer.Tick += SpectrumTick;
-        spectrumTimer.Interval = 47; // ~21 fps; 3 × ~15,6 ms (System-Clock-Tick): feuert dadurch gleichmäßig, egal ob die Timer-Auflösung erhöht ist oder nicht
         _netPreBuff = Bass.BASS_GetConfig(BASSConfig.BASS_CONFIG_NET_PREBUF) / 100f; // 0.75
         timerNotifyIcon.Interval = SystemInformation.DoubleClickTime;
     }
@@ -523,8 +520,7 @@ public partial class FrmMain : Form
                     var timestamp = DateTime.Now.ToString(shortDateFormat);
                     _downloadFileName = Path.Combine(downloadPath, $"{appName}_{timestamp}.mp3");
 
-                    var info = Bass.BASS_ChannelGetInfo(_stream);
-                    switch (info.ctype)
+                    switch (Bass.BASS_ChannelGetInfo(_stream)?.ctype)
                     {
                         case BASSChannelType.BASS_CTYPE_STREAM_FLAC_OGG:
                         case BASSChannelType.BASS_CTYPE_STREAM_OPUS:
@@ -654,7 +650,7 @@ public partial class FrmMain : Form
             Application.DoEvents(); // damit vorstehender Text angezeigt wird
             Thread.Sleep(1000); // andernfalls werden die gerade entfernten Devices als noch vorhanden angezeigt
             var devices = 0;
-            BASS_DEVICEINFO dInfo;
+            BASS_DEVICEINFO? dInfo;
             for (var n = 1; (dInfo = Bass.BASS_GetDeviceInfo(n)) != null; n++) { if (dInfo.IsEnabled) { devices++; } }
             if (devices > 0) // intOutputDevice wurde mit Wert 0 definiert
             {
@@ -694,9 +690,12 @@ public partial class FrmMain : Form
         {
             try
             {
-                if (_tagInfo != null && _tagInfo.UpdateFromMETA(Bass.BASS_ChannelGetTags(channel, BASSTag.BASS_TAG_META | BASSTag.BASS_TAG_ID3V2), TAGINFOEncoding.Utf8OrLatin1, true))
+                var meta = Bass.BASS_ChannelGetTags(channel, BASSTag.BASS_TAG_META); // bisher META | ID3V2 – Tag-Typen sind aber keine Bit-Flags, 5 | 1 ergab ohnehin META
+                if (_tagInfo is { } tags)
                 {
-                    BeginInvoke(UpdateTagDisplay);
+                    var changed = tags.UpdateFromMeta(meta);
+                    LegacyTagCompare.AfterMeta(channel, meta, tags, changed, LogEvent); // Vergleichsphase
+                    if (changed) { BeginInvoke(UpdateTagDisplay); }
                 }
             }
             catch (ArgumentOutOfRangeException) { }
@@ -706,10 +705,15 @@ public partial class FrmMain : Form
     private void OggSync(int handle, int channel, int data, IntPtr user) // BASS_SYNC_OGG_CHANGE: neuer logischer Bitstream in einem OGG-Stream (Vorbis/Opus/FLAC-in-OGG) = neuer Titel
     {
         // OGG-Streams liefern keine ICY-Metadaten (BASS_SYNC_META bleibt stumm), sondern Vorbis-Kommentare je Bitstream;
-        // BASS_TAG_GetFromURL liest diese (BASS_TAG_OGG) wie beim Start und aktualisiert _tagInfo
+        // ReadFromChannel liest diese (BASS_TAG_OGG) wie beim Start und aktualisiert _tagInfo
         try
         {
-            if (_tagInfo != null && BassTags.BASS_TAG_GetFromURL(channel, _tagInfo)) { BeginInvoke(UpdateTagDisplay); }
+            if (_tagInfo is { } tags)
+            {
+                var found = tags.ReadFromChannel(channel);
+                LegacyTagCompare.AfterOggChange(channel, tags, found, LogEvent); // Vergleichsphase
+                if (found) { BeginInvoke(UpdateTagDisplay); }
+            }
         }
         catch (ArgumentOutOfRangeException) { }
     }
@@ -718,6 +722,11 @@ public partial class FrmMain : Form
 
     private void UpdateTagDisplay()
     {
+        // Viele Server wiederholen dieselben Metadaten (z. B. mit wechselnden Werbe-Feldern). Nur ein echter Titelwechsel soll
+        // angezeigt, in den Verlauf geschrieben, per Sprechblase gemeldet und für das automatische Aufnahme-Ende gewertet werden.
+        var tagText = _tagInfo?.ToString();
+        if (tagText is not null && tagText == _lastTagText) { return; }
+        _lastTagText = tagText;
         if (_recording && _settings.AutoStopRecording)
         {
             btnRecord.PerformClick();
@@ -730,17 +739,18 @@ public partial class FrmMain : Form
             MiniPlayer.MpLblD2_Text(lblD2.Text);
             if (tcMain.SelectedTab == tpSectrum) { StatusStrip_SingleLabel(false, lblD2.Text); }
             if (_settings.LogHistory) { AddToHistory(_tagInfo.ToString()); }
-            lblD4.Text = _tagInfo.filename;
+            lblD4.Text = _tagInfo.Url;
             if (_settings.BalloonTips)
             {
                 var foregroundWin = NativeMethods.GetForegroundWindow();
                 if (foregroundWin != miniPlayer.Handle && foregroundWin != Handle) { notifyIcon.ShowBalloonTip(2, Lng.T("Now playing: "), lblD2.Text, ToolTipIcon.Info); }
             }
-            LogEvent("UpdateTagDisplay: " + _tagInfo.title);
+            LogEvent("UpdateTagDisplay: " + _tagInfo.Title);
         }
         else { lblD4.Text = dgvStations.Rows[_currentButtonNum - 1].Cells[1].Value?.ToString(); }
     }
 
+    // spectrumTimer (Designer): Intervall 47 ms = ~21 fps; 3 × ~15,6 ms (System-Clock-Tick), feuert dadurch gleichmäßig, egal ob die Timer-Auflösung erhöht ist oder nicht
     private void SpectrumTick(object? sender, EventArgs e)
     {
         if (tcMain.SelectedTab != tpSectrum) { return; }
@@ -782,10 +792,10 @@ public partial class FrmMain : Form
 
         lblAuthor.Text = "© 2015-" + Utilities.GetBuildDate().ToString("yyyy") + " Wilhelm Happe";
         lbUn4SeenVersion.Text = $"(v{Bass.BASS_GetVersion(4)})";
-        lblRadio42Version.Text = $"(v{Utils.GetVersion()})";
+        lblRadio42Version.Text = $"(v{LegacyTagCompare.BassNetVersion})"; // entfällt mit Bass.Net
         List<string> devicelist = [];
         var defaultDevice = -1;
-        BASS_DEVICEINFO info; // = new BASS_DEVICEINFO();
+        BASS_DEVICEINFO? info;
         for (var n = 1; (info = Bass.BASS_GetDeviceInfo(n)) != null; n++) // Device 0 is always the "no sound" device, so you should start at device 1 if you only want to list real output devices.
         {
             if (info.IsEnabled) { devicelist.Add(info.ToString()); }
@@ -1043,7 +1053,7 @@ public partial class FrmMain : Form
                         }
 
                         var devices = 0;
-                        BASS_DEVICEINFO dInfo;
+                        BASS_DEVICEINFO? dInfo;
                         max = 5;
                         for (var i = 0; i <= max; i++)
                         {
@@ -1680,7 +1690,7 @@ public partial class FrmMain : Form
         finally { _suppressStationEvents = false; }
     }
 
-    private string GetStreamFormatName()  // Streamformatkurzname; ersetzt "???" in Kanalinfo (lblD3), wenn Bass.Net den Typ nicht kennt (z. B. OPUS, FLAC-in-OGG, HLS).
+    private string GetStreamFormatName()  // Streamformatkurzname; ersetzt "???" in der Kanalinfo (lblD3) bei Typen ohne Kurznamen (z. B. FLAC-in-OGG, HLS).
     {
         if (_stream == 0 || Bass.BASS_ChannelGetInfo(_stream) is not { } info) { return string.Empty; }
         return info.ctype switch
@@ -1692,7 +1702,7 @@ public partial class FrmMain : Form
             BASSChannelType.BASS_CTYPE_STREAM_OPUS => "OPUS",
             BASSChannelType.BASS_CTYPE_STREAM_FLAC => "FLAC",
             BASSChannelType.BASS_CTYPE_STREAM_FLAC_OGG => "FLAC",
-            _ when (int)info.ctype == 0x10300 => "HLS", // basshls (Enum-Name je nach Bass.Net-Version nicht vorhanden)
+            BASSChannelType.BASS_CTYPE_STREAM_HLS => "HLS",
             _ => info.ctype.ToString().Replace("BASS_CTYPE_STREAM_", string.Empty),
         };
     }
@@ -1870,7 +1880,7 @@ public partial class FrmMain : Form
     private void CmbxOutput_CreateContent()
     {
         List<string> devicelist = [];
-        BASS_DEVICEINFO info; // = new BASS_DEVICEINFO();
+        BASS_DEVICEINFO? info;
         for (var n = 0; (info = Bass.BASS_GetDeviceInfo(n)) != null; n++) { if (info.IsEnabled) { devicelist.Add(info.ToString()); } }
         if (devicelist.Count > 0 && devicelist[0].Contains("No sound")) { devicelist.RemoveAt(0); } // 0: No sound
         if (devicelist.Count != 0) // if (!list.Any())
@@ -1933,7 +1943,7 @@ public partial class FrmMain : Form
     private void TPSettings_SetStatusBarText()
     {
         var statusStripText = string.Empty;
-        BASS_DEVICEINFO info; // = new BASS_DEVICEINFO();
+        BASS_DEVICEINFO? info;
         for (var n = 1; (info = Bass.BASS_GetDeviceInfo(n)) != null; n++) // n = 1 => Default
         {
             if (n == intOutputDevice + 1) { statusStripText = Lng.T("Current output: ") + info.ToString() + (n == 1 ? " " + Lng.T("(adjusted by system settings, press F8)") : ""); break; } // info.IsInitialized funkt nicht
@@ -3040,14 +3050,14 @@ public partial class FrmMain : Form
                 }
                 else
                 {
-                    LogEvent("StartPlaying (BASS_Init): " + Bass.BASS_GetDeviceInfo(Bass.BASS_GetDevice()).ToString() + " (" + (Bass.BASS_GetDevice() - 1) + ") successfully (re)initialized");
+                    LogEvent("StartPlaying (BASS_Init): " + Bass.BASS_GetDeviceInfo(Bass.BASS_GetDevice())?.ToString() + " (" + (Bass.BASS_GetDevice() - 1) + ") successfully (re)initialized");
                 }
 
                 if (token.IsCancellationRequested) { return 0; }
 
                 var flag = BASSFlag.BASS_DEFAULT | BASSFlag.BASS_STREAM_STATUS | BASSFlag.BASS_STREAM_AUTOFREE | BASSFlag.BASS_STREAM_BLOCK;
 
-                return Bass.BASS_StreamCreateURL(_url, 0, flag, myStreamCreateURL, IntPtr.Zero);
+                return Bass.BASS_StreamCreateURL(_url ?? string.Empty, 0, flag, myStreamCreateURL, IntPtr.Zero);
             }, token);
 
             // Zurück auf dem UI Thread 
@@ -3073,18 +3083,35 @@ public partial class FrmMain : Form
                 return;
             }
 
-            _tagInfo = new TAG_INFO(_url);
-            if (_tagInfo != null && BassTags.BASS_TAG_GetFromURL(_stream, _tagInfo))
+            // Erst das Tag-Objekt, dann die Meta-/OGG-Syncs, dann auslesen: Die ersten Metadaten treffen oft erst Millisekunden
+            // nach BASS_StreamCreateURL ein. Wurde der Sync erst nach dem Auslesen gesetzt, ging ein Titel, der genau dazwischen
+            // eintraf, verloren, und bis zum nächsten Titelwechsel stand „stream“ in der Anzeige.
+            _tagInfo = new StreamTags(_url ?? string.Empty);
+            _metaSync = new SYNCPROC(MetaSync);
+            if (Bass.BASS_ChannelSetSync(_stream, BASSSync.BASS_SYNC_META, 0, _metaSync, IntPtr.Zero) == 0)
             {
-                var streamFormat = GetStreamFormatName(); // ersetzt "???", wenn Bass.Net den Channeltype nicht kennt (OPUS, FLAC-in-OGG, HLS, ...)
-                lblD3.Text = _tagInfo.channelinfo.ToString().Replace("48000Hz", "48kHz").Replace("44100Hz", "44.1kHz").Replace("???, ", streamFormat.Length > 0 ? streamFormat + ", " : "");
+                Utilities.MsgTaskDialog(this, Lng.T("Setting up a meta synchronizer failed."), "", TaskDialogIcon.Warning);
+            }
+
+            _oggSync = new SYNCPROC(OggSync);
+            if (Bass.BASS_ChannelSetSync(_stream, BASSSync.BASS_SYNC_OGG_CHANGE, 0, _oggSync, IntPtr.Zero) == 0)
+            {
+                LogEvent("Setting up an OGG synchronizer failed: " + Bass.BASS_ErrorGetCode()); // nur relevant für OGG-Streams, daher kein Dialog
+            }
+
+            var tagsFound = _tagInfo.ReadFromChannel(_stream);
+            LegacyTagCompare.AfterStart(_stream, _tagInfo, tagsFound, LogEvent); // Vergleichsphase
+            if (tagsFound)
+            {
+                var streamFormat = GetStreamFormatName(); // ersetzt "???" bei Typen ohne Kurznamen (FLAC-in-OGG, HLS, ...)
+                lblD3.Text = (_tagInfo.ChannelInfo?.ToString() ?? string.Empty).Replace("48000Hz", "48kHz").Replace("44100Hz", "44.1kHz").Replace("???, ", streamFormat.Length > 0 ? streamFormat + ", " : "");
 
                 lblD3.Text = AudioFormatSpacingRegex().Replace(lblD3.Text, "$1 $2");
 
-                lblD3.Text += _tagInfo.bitrate != 0 ? ", " + _tagInfo.bitrate.ToString() + " kbit/s" : string.Empty;
+                lblD3.Text += _tagInfo.Bitrate != 0 ? ", " + _tagInfo.Bitrate.ToString() + " kbit/s" : string.Empty;
                 lblD3.Text += ", 00:00:00";
 
-                if (_tagInfo.channelinfo.ctype == BASSChannelType.BASS_CTYPE_STREAM_MF &&
+                if (_tagInfo.ChannelInfo?.ctype == BASSChannelType.BASS_CTYPE_STREAM_MF &&
                     Marshal.PtrToStructure<WAVEFORMATEX>(Bass.BASS_ChannelGetTags(_stream, BASSTag.BASS_TAG_WAVEFORMAT))?.wFormatTag == WAVEFormatTag.MPEG_HEAAC)
                 {
                     lblD3.Text = lblD3.Text.Replace("MF", "AAC");
@@ -3092,12 +3119,23 @@ public partial class FrmMain : Form
 
                 lblD2.Text = _tagInfo.ToString().Replace("&", "&&");
                 MiniPlayer.MpLblD2_Text(lblD2.Text);
-                LogEvent("Channelinfo: " + _tagInfo.channelinfo.ctype + ")");
+                _lastTagText = _tagInfo.ToString();
+                LogEvent("Channelinfo: " + _tagInfo.ChannelInfo?.ctype);
             }
             else
             {
                 lblD3.Text = "00:00:00";
-                MiniPlayer.MpLblD2_Text("NetRadio");
+                if (_tagInfo.ShowsStationName) // kein Titel, aber ein Sendername aus den Headern: den statt „-“ zeigen
+                {
+                    lblD2.Text = _tagInfo.ToString().Replace("&", "&&");
+                    MiniPlayer.MpLblD2_Text(lblD2.Text);
+                    _lastTagText = _tagInfo.ToString();
+                }
+                else
+                {
+                    MiniPlayer.MpLblD2_Text("NetRadio");
+                    _lastTagText = null;
+                }
             }
 
             if (tcMain.SelectedTab == tpSectrum) { StatusStrip_SingleLabel(false, lblD2.Text); }
@@ -3114,18 +3152,6 @@ public partial class FrmMain : Form
             if (Bass.BASS_ChannelSetSync(_stream, BASSSync.BASS_SYNC_DEV_FAIL | BASSSync.BASS_SYNC_ONETIME, 0, _deviceFail, IntPtr.Zero) == 0)
             {
                 Utilities.MsgTaskDialog(this, Lng.T("Setting up a device synchronizer failed."), "", TaskDialogIcon.Warning);
-            }
-
-            _metaSync = new SYNCPROC(MetaSync);
-            if (Bass.BASS_ChannelSetSync(_stream, BASSSync.BASS_SYNC_META, 0, _metaSync, IntPtr.Zero) == 0)
-            {
-                Utilities.MsgTaskDialog(this, Lng.T("Setting up a meta synchronizer failed."), "", TaskDialogIcon.Warning);
-            }
-
-            _oggSync = new SYNCPROC(OggSync);
-            if (Bass.BASS_ChannelSetSync(_stream, BASSSync.BASS_SYNC_OGG_CHANGE, 0, _oggSync, IntPtr.Zero) == 0)
-            {
-                LogEvent("Setting up an OGG synchronizer failed: " + Bass.BASS_ErrorGetCode()); // nur relevant für OGG-Streams, daher kein Dialog
             }
 
             // Playback starten
@@ -3148,7 +3174,7 @@ public partial class FrmMain : Form
 
                 if (lblD3.Text.Length <= 1 || lblD3.Text == "00:00:00") // BASS_TAG_GetFromURL lieferte nichts (z. B. OPUS/AAC-Streams ohne ICY-Tags) -> Kanalinfo aus BASS_CHANNELINFO aufbauen
                 {
-                    var streamFormat = GetStreamFormatName(); // ersetzt "???", wenn Bass.Net den Channeltype nicht kennt (OPUS, FLAC-in-OGG, HLS, ...)
+                    var streamFormat = GetStreamFormatName(); // ersetzt "???" bei Typen ohne Kurznamen (FLAC-in-OGG, HLS, ...)
                     lblD3.Text = HzRegex().Replace(info.ToString(), ((double)info.freq / 1000).ToString() + "kHz").Replace("???, ", streamFormat.Length > 0 ? streamFormat + ", " : "");
 
                     lblD3.Text = AudioFormatSpacingRegex().Replace(lblD3.Text, "$1 $2");
@@ -3293,8 +3319,8 @@ public partial class FrmMain : Form
             var mainWidth = pbLevel.Height;
             var miniWidth = miniPlayer.MpPBLevel.Width;
             var level = Bass.BASS_ChannelGetLevel(_stream); // The level ranges linearly from 0 (silent) to 32768 (max)
-            if (Visible) { DrawLevelMeter(Utils.LowWord32(level) * mainWidth / 32768, Utils.HighWord32(level) * mainWidth / 32768); }
-            else if (miniPlayer.Visible) { MiniPlayer.DrawLevelMeter(Utils.LowWord32(level) * miniWidth / 32768, Utils.HighWord32(level) * miniWidth / 32768); }
+            if (Visible) { DrawLevelMeter(Bass.LoWord(level) * mainWidth / 32768, Bass.HiWord(level) * mainWidth / 32768); }
+            else if (miniPlayer.Visible) { MiniPlayer.DrawLevelMeter(Bass.LoWord(level) * miniWidth / 32768, Bass.HiWord(level) * miniWidth / 32768); }
             if (everySecond)
             {
                 if (tcMain.SelectedTab == tpHistory)
