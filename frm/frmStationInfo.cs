@@ -41,7 +41,7 @@ public partial class FrmStationInfo : Form
 
     private void LinkLblHomepage_MouseClick(object sender, MouseEventArgs e)
     {// LinkClicked-Event wird hier nicht verwendet, weil sonst Enter-Taste den Link startet!
-        Utilities.StartLink(this, linkLblHomepage.Text); // prüft auf http/https – die Adresse stammt aus radio-browser.info, wo jeder Sender eintragen kann
+        Utilities.StartLink(this, Utilities.WithWebScheme(linkLblHomepage.Text)); // prüft auf http/https – die Adresse stammt aus radio-browser.info, wo jeder Sender eintragen kann
     }
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)

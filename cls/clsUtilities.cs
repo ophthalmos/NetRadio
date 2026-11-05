@@ -225,6 +225,10 @@ internal partial class Utilities // internal is standard
     /// anzumelden (Preisgabe des Passwort-Hashs), andere Protokolle könnten Programme starten.</summary>
     public static bool IsWebUrl(string? url) => Uri.TryCreate(url, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
 
+    /// <summary>Ergänzt „http://“ bei Adressen ohne Schema wie „www.sender.de“, die in radio-browser.info vorkommen. Alles mit eigenem
+    /// Schema oder Pfad (file:, search-ms:, \\server\…, C:\…) bleibt unverändert, damit <see cref="IsWebUrl"/> es weiterhin ablehnt.</summary>
+    public static string WithWebScheme(string url) => string.IsNullOrWhiteSpace(url) || Uri.TryCreate(url, UriKind.Absolute, out _) ? url : "http://" + url.Trim();
+
     /// <summary>Ein CSV-Feld in Anführungszeichen; enthaltene Anführungszeichen werden verdoppelt, Zeilenumbrüche durch Leerzeichen ersetzt.</summary>
     public static string CsvField(string? value) => "\"" + (value ?? string.Empty).ReplaceLineEndings(" ").Replace("\"", "\"\"") + "\"";
 

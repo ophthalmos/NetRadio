@@ -738,30 +738,33 @@ public partial class FrmMain : Form
     {
         // Viele Server wiederholen dieselben Metadaten (z. B. mit wechselnden Werbe-Feldern). Nur ein echter Titelwechsel soll
         // angezeigt, in den Verlauf geschrieben, per Sprechblase gemeldet und für das automatische Aufnahme-Ende gewertet werden.
-        var tagText = _tagInfo?.ToString();
+        var tags = _tagInfo;
+        var tagText = tags?.ToString(); // nur einmal lesen: MetaSync/OggSync können den Titel jederzeit aus dem BASS-Thread ändern
         if (tagText is not null && tagText == _lastTagText) { return; }
-        _lastTagText = tagText;
-        if (_recording && _settings.AutoStopRecording)
+        var recordingEnded = _recording && _settings.AutoStopRecording;
+        if (recordingEnded)
         {
-            btnRecord.PerformClick();
+            btnRecord.PerformClick(); // beendet die Aufnahme, pausiert den Stream und zeigt die Aufnahmedatei in lblD4
             btnRecord.Focus(); // RecordingStop();
+        }
+        else { _lastTagText = tagText; } // nach einem Aufnahme-Ende noch nicht merken: Der Verlauf wird bei der nächsten Wiederholung nachgeholt
+        if (tags is null || tagText is null)
+        {
+            if (!recordingEnded) { lblD4.Text = dgvStations.Rows[_currentButtonNum - 1].Cells[1].Value?.ToString(); }
             return;
         }
-        if (_tagInfo != null)
+        lblD2.Text = tagText.Replace("&", "&&"); // & wird sonst als Akzelerator interpretiert (nächstes Zeichen wird unterstrichen)
+        MiniPlayer.MpLblD2_Text(lblD2.Text);
+        if (tcMain.SelectedTab == tpSectrum) { StatusStrip_SingleLabel(false, lblD2.Text); }
+        if (recordingEnded) { return; } // lblD4 zeigt die Aufnahmedatei, und der Stream ist pausiert: keine Sprechblase „Now playing“
+        if (_settings.LogHistory) { AddToHistory(tagText); }
+        lblD4.Text = tags.Url;
+        if (_settings.BalloonTips)
         {
-            lblD2.Text = _tagInfo.ToString().Replace("&", "&&"); // & wird sonst als Akzelerator interpretiert (nächstes Zeichen wird unterstrichen)
-            MiniPlayer.MpLblD2_Text(lblD2.Text);
-            if (tcMain.SelectedTab == tpSectrum) { StatusStrip_SingleLabel(false, lblD2.Text); }
-            if (_settings.LogHistory) { AddToHistory(_tagInfo.ToString()); }
-            lblD4.Text = _tagInfo.Url;
-            if (_settings.BalloonTips)
-            {
-                var foregroundWin = NativeMethods.GetForegroundWindow();
-                if (foregroundWin != miniPlayer.Handle && foregroundWin != Handle) { notifyIcon.ShowBalloonTip(2, Lng.T("Now playing: "), lblD2.Text, ToolTipIcon.Info); }
-            }
-            LogEvent("UpdateTagDisplay: " + _tagInfo.Title);
+            var foregroundWin = NativeMethods.GetForegroundWindow();
+            if (foregroundWin != miniPlayer.Handle && foregroundWin != Handle) { notifyIcon.ShowBalloonTip(2, Lng.T("Now playing: "), lblD2.Text, ToolTipIcon.Info); }
         }
-        else { lblD4.Text = dgvStations.Rows[_currentButtonNum - 1].Cells[1].Value?.ToString(); }
+        LogEvent("UpdateTagDisplay: " + tagText);
     }
 
     // spectrumTimer (Designer): Intervall 47 ms = ~21 fps; 3 × ~15,6 ms (System-Clock-Tick), feuert dadurch gleichmäßig, egal ob die Timer-Auflösung erhöht ist oder nicht
@@ -1444,8 +1447,8 @@ public partial class FrmMain : Form
             RefreshStationButtons();              // Buttons aus aktualisiertem DGV neu beschriften
             somethingToSave = true;               // → SaveConfig() → radioBtnChanged = false
         }
-        BASS_CHANNELINFO info = new();  // Prüfen, ob die aktuell spielende URL noch in den Favoriten ist
-        if (Bass.BASS_ChannelIsActive(_stream) == BASSActive.BASS_ACTIVE_PLAYING && Bass.BASS_ChannelGetInfo(_stream, info))
+        // Prüfen, ob die aktuell spielende URL noch in den Favoriten ist
+        if (Bass.BASS_ChannelIsActive(_stream) == BASSActive.BASS_ACTIVE_PLAYING && Bass.BASS_ChannelGetInfo(_stream) is { } info)
         {
             var playingUrl = info.filename;
             Station? matchingStation = null;
@@ -1718,23 +1721,6 @@ public partial class FrmMain : Form
         var sbr = objectType is 5 or 29 || (wf.nSamplesPerSec > 0 && info.freq == wf.nSamplesPerSec * 2);
         var ps = objectType == 29 || (sbr && wf.nChannels == 1 && info.chans == 2);
         return ps ? "HE-AAC v2" : sbr ? "HE-AAC" : "AAC";
-    }
-
-    private string GetStreamFormatName()  // Streamformatkurzname; ersetzt "???" in der Kanalinfo (lblD3) bei Typen ohne Kurznamen (z. B. FLAC-in-OGG, HLS).
-    {
-        if (_stream == 0 || Bass.BASS_ChannelGetInfo(_stream) is not { } info) { return string.Empty; }
-        return info.ctype switch
-        {
-            BASSChannelType.BASS_CTYPE_STREAM_MP3 => "MP3",
-            BASSChannelType.BASS_CTYPE_STREAM_MP2 => "MP2",
-            BASSChannelType.BASS_CTYPE_STREAM_MP1 => "MP1",
-            BASSChannelType.BASS_CTYPE_STREAM_OGG => "Vorbis", // OGG ist nur der Container
-            BASSChannelType.BASS_CTYPE_STREAM_OPUS => "Opus",
-            BASSChannelType.BASS_CTYPE_STREAM_FLAC => "FLAC",
-            BASSChannelType.BASS_CTYPE_STREAM_FLAC_OGG => "FLAC",
-            BASSChannelType.BASS_CTYPE_STREAM_HLS => "HLS",
-            _ => info.ctype.ToString().Replace("BASS_CTYPE_STREAM_", string.Empty),
-        };
     }
 
     private void TpPlayer_MouseDown(object? sender, MouseEventArgs e)  // Klicks auf deaktivierte (leere) Stations-Buttons abfangen
@@ -3130,8 +3116,7 @@ public partial class FrmMain : Form
             var tagsFound = _tagInfo.ReadFromChannel(_stream);
             if (tagsFound)
             {
-                var streamFormat = GetStreamFormatName(); // ersetzt "???" bei Typen ohne Kurznamen (FLAC-in-OGG, HLS, ...)
-                lblD3.Text = (_tagInfo.ChannelInfo?.ToString() ?? string.Empty).Replace("48000Hz", "48kHz").Replace("44100Hz", "44.1kHz").Replace("???, ", streamFormat.Length > 0 ? streamFormat + ", " : "");
+                lblD3.Text = (_tagInfo.ChannelInfo?.ToString() ?? string.Empty).Replace("48000Hz", "48kHz").Replace("44100Hz", "44.1kHz");
 
                 lblD3.Text = AudioFormatSpacingRegex().Replace(lblD3.Text, "$1 $2");
 
@@ -3140,9 +3125,9 @@ public partial class FrmMain : Form
 
                 if (GetAacVariant(_stream) is { } aac) { lblD3.Text = lblD3.Text.Replace("MF", aac); } // Media-Foundation-Decoder: AAC, HE-AAC oder HE-AAC v2
 
-                lblD2.Text = _tagInfo.ToString().Replace("&", "&&");
+                _lastTagText = _tagInfo.ToString(); // nur einmal lesen: Anzeige und Merkwert müssen denselben Stand zeigen, sonst gilt ein neuer Titel als Wiederholung
+                lblD2.Text = _lastTagText.Replace("&", "&&");
                 MiniPlayer.MpLblD2_Text(lblD2.Text);
-                _lastTagText = _tagInfo.ToString();
                 LogEvent("Channelinfo: " + _tagInfo.ChannelInfo?.ctype);
             }
             else
@@ -3150,9 +3135,9 @@ public partial class FrmMain : Form
                 lblD3.Text = "00:00:00";
                 if (_tagInfo.ShowsStationName) // kein Titel, aber ein Sendername aus den Headern: den statt „-“ zeigen
                 {
-                    lblD2.Text = _tagInfo.ToString().Replace("&", "&&");
-                    MiniPlayer.MpLblD2_Text(lblD2.Text);
                     _lastTagText = _tagInfo.ToString();
+                    lblD2.Text = _lastTagText.Replace("&", "&&");
+                    MiniPlayer.MpLblD2_Text(lblD2.Text);
                 }
                 else
                 {
@@ -3187,16 +3172,14 @@ public partial class FrmMain : Form
             miniPlayer.MpBtnPlay.Enabled = btnPlayStop.Enabled = btnIncrease.Enabled = btnDecrease.Enabled = btnReset.Enabled = btnRecord.Enabled = true;
 
             // GUI Updates nach erfolgreichem Start
-            var info = new BASS_CHANNELINFO();
-            if (tagID > 0 && tagID <= _stationData.Count && Bass.BASS_ChannelGetInfo(_stream, info) && !string.IsNullOrEmpty(info.filename))
+            if (tagID > 0 && tagID <= _stationData.Count && Bass.BASS_ChannelGetInfo(_stream) is { filename.Length: > 0 } info)
             {
                 //dgvStations.Rows[tagID - 1].Cells[1].Value = info.filename;
                 _stationData[tagID - 1].Url = info.filename;
 
                 if (lblD3.Text.Length <= 1 || lblD3.Text == "00:00:00") // BASS_TAG_GetFromURL lieferte nichts (z. B. OPUS/AAC-Streams ohne ICY-Tags) -> Kanalinfo aus BASS_CHANNELINFO aufbauen
                 {
-                    var streamFormat = GetStreamFormatName(); // ersetzt "???" bei Typen ohne Kurznamen (FLAC-in-OGG, HLS, ...)
-                    lblD3.Text = HzRegex().Replace(info.ToString(), ((double)info.freq / 1000).ToString() + "kHz").Replace("???, ", streamFormat.Length > 0 ? streamFormat + ", " : "");
+                    lblD3.Text = HzRegex().Replace(info.ToString(), ((double)info.freq / 1000).ToString() + "kHz");
 
                     lblD3.Text = AudioFormatSpacingRegex().Replace(lblD3.Text, "$1 $2");
 

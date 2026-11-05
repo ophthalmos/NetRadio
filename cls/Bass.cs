@@ -222,7 +222,7 @@ internal sealed class BASS_CHANNELINFO
     /// <summary>Kurzbeschreibung wie „MP3, 48000Hz, Stereo“ oder „FLAC, 44100Hz, Stereo, 24bit“; frmMain formatiert daraus
     /// „48 kHz“ und „24 bit“. Die Bittiefe erscheint nur, wenn BASS eine Ursprungsauflösung meldet – also bei verlustfreien
     /// Formaten wie FLAC. Verlustbehaftete Formate (MP3, AAC, Vorbis, Opus) haben keine Bittiefe; die frühere Angabe
-    /// „16bit“ war nur die Ausgabe des Decoders. Unbekannte Typen erscheinen als „???“ – frmMain setzt dort den Formatnamen ein.</summary>
+    /// „16bit“ war nur die Ausgabe des Decoders.</summary>
     public override string ToString()
     {
         var channels = chans switch { 1 => "Mono", 2 => "Stereo", _ => chans + " Channels" };
@@ -231,6 +231,7 @@ internal sealed class BASS_CHANNELINFO
         return $"{TypeName(ctype)}, {freq}Hz, {channels}{resolution}";
     }
 
+    /// <summary>Kurzname des Streamformats; einzige Tabelle dafür. Typen ohne eigenen Eintrag erscheinen mit ihrem Namen aus dem Enum, sonst als Zahl.</summary>
     private static string TypeName(BASSChannelType type) => type switch
     {
         BASSChannelType.BASS_CTYPE_STREAM_MP1 => "MP1",
@@ -242,7 +243,9 @@ internal sealed class BASS_CHANNELINFO
         BASSChannelType.BASS_CTYPE_STREAM_AIFF => "AIFF",
         BASSChannelType.BASS_CTYPE_STREAM_CA => "CA",
         BASSChannelType.BASS_CTYPE_STREAM_WAV or BASSChannelType.BASS_CTYPE_STREAM_WAV_PCM or BASSChannelType.BASS_CTYPE_STREAM_WAV_FLOAT => "WAV",
-        _ => "???",
+        BASSChannelType.BASS_CTYPE_STREAM_FLAC or BASSChannelType.BASS_CTYPE_STREAM_FLAC_OGG => "FLAC",
+        BASSChannelType.BASS_CTYPE_STREAM_HLS => "HLS",
+        _ => type.ToString().Replace("BASS_CTYPE_STREAM_", string.Empty),
     };
 }
 
@@ -479,21 +482,6 @@ internal static partial class Bass
             // Mit BASS_UNICODE erzeugte Streams liefern den Dateinamen als UTF-16 (so öffnet NetRadio alle Streams)
             filename = (raw.filename == IntPtr.Zero ? null : (flags & BASSFlag.BASS_UNICODE) != 0 ? Marshal.PtrToStringUni(raw.filename) : Marshal.PtrToStringAnsi(raw.filename)) ?? string.Empty,
         };
-    }
-
-    /// <summary>Füllt ein vorhandenes <see cref="BASS_CHANNELINFO"/>; false bei ungültigem Handle.</summary>
-    public static bool BASS_ChannelGetInfo(int handle, BASS_CHANNELINFO info)
-    {
-        if (BASS_ChannelGetInfo(handle) is not { } read) { return false; }
-        info.freq = read.freq;
-        info.chans = read.chans;
-        info.flags = read.flags;
-        info.ctype = read.ctype;
-        info.origres = read.origres;
-        info.plugin = read.plugin;
-        info.sample = read.sample;
-        info.filename = read.filename;
-        return true;
     }
 
     /// <summary>Zeiger auf die Rohdaten eines Tags (Format je nach Tag-Typ, siehe BASS-Doku) oder IntPtr.Zero.</summary>
