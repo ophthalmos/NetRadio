@@ -1,5 +1,5 @@
 ﻿#define MyAppName "NetRadio"
-#define MyAppVersion "2.6.0"
+#define MyAppVersion "2.6.1"
 
 [Setup]
 AppName={#MyAppName}

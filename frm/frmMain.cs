@@ -80,10 +80,13 @@ public partial class FrmMain : Form
     private string? _channelFilename;
     private StreamTags? _tagInfo;
     private string? _lastTagText; // zuletzt angezeigter Titel (UI-Thread), um wiederholte Metadaten zu ignorieren
-    private SYNCPROC? _connectFail;
-    private SYNCPROC? _deviceFail;
-    private SYNCPROC? _metaSync;
-    private SYNCPROC? _oggSync;
+    // Sync-Callbacks einmalig anlegen und nie ersetzen: BASS hält nur einen Funktionszeiger. Würde ein Feld beim Senderwechsel
+    // neu belegt, während ein alter Stream noch einen Sync auslösen kann, wäre der alte Delegate womöglich schon eingesammelt
+    // (Absturz ohne Meldung). Dieselben Delegates dienen allen Streams.
+    private readonly SYNCPROC _connectFail;
+    private readonly SYNCPROC _deviceFail;
+    private readonly SYNCPROC _metaSync;
+    private readonly SYNCPROC _oggSync;
     private readonly int _hlsPlugIn = 0;
     private readonly int _opusPlugIn = 0;
     private readonly int _flacPlugIn = 0;
@@ -99,6 +102,9 @@ public partial class FrmMain : Form
     private bool radioBtnChanged; // ersetzt auf Station-Tab nothingToSave
     private static readonly string appName = Application.ProductName ?? "NetRadio";
     private static readonly string appPath = Application.ExecutablePath; // EXE-Pfad
+    /// <summary>Eintrag im Windows-Autostart. Bis 2.6.0 hing „-min“ an (Überbleibsel des früheren Tray-Starts, seit 2.5.1.3 ohne
+    /// Wirkung); alte Einträge stellt <see cref="Utilities.MigrateAutoStart"/> beim Programmstart einmalig um.</summary>
+    private static string AutoStartCommand => "\"" + appPath + "\"";
     private readonly string settingsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), appName, appName + ".settings.json");
     private readonly string stationsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), appName, appName + ".stations.json");
     private readonly string logPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), appName, appName + ".log");
@@ -167,6 +173,10 @@ public partial class FrmMain : Form
     public FrmMain()
     {
         InitializeComponent();
+        _connectFail = new SYNCPROC(ConnectionSync);
+        _deviceFail = new SYNCPROC(DeviceSync);
+        _metaSync = new SYNCPROC(MetaSync);
+        _oggSync = new SYNCPROC(OggSync);
         // DataGridView hat kein öffentliches DoubleBuffered-Property → per Reflection aktivieren
         typeof(DataGridView).InvokeMember("DoubleBuffered", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.SetProperty, null, dgvStations, (object[])[true]);
         for (var i = 0; i < stationSum; i++)
@@ -413,10 +423,12 @@ public partial class FrmMain : Form
             startTrayCmd = true; // siehe frmMain_Shown-Event
             Opacity = 0; // sonst wird GUI kurz angezeigt - unschön
         }
-        if (_settings.AutostartStation >= 1 && _settings.AutostartStation <= stationSum &&
-            string.IsNullOrEmpty(Environment.GetCommandLineArgs().Skip(1).FirstOrDefault())) { _autoStartStationNumber = _settings.AutostartStation; }   // kein Kommandozeilenargumente - dann Autostart-Einstellungen benutzen
+        // Autostart-Station aus den Einstellungen, sofern keine Senderzahl auf der Kommandozeile steht (wie bis 2.5.x). Andere Schalter
+        // zählen nicht: Der Windows-Autostart startet NetRadio immer mit „-min“, ebenso können /m, /t oder /l dabeistehen.
+        if (_autoStartStationNumber < 1 && _settings.AutostartStation >= 1 && _settings.AutostartStation <= stationSum) { _autoStartStationNumber = _settings.AutostartStation; }
         StatusStrip_SingleLabel(true, Lng.T(findNewStations));
-        cbAutostart.Checked = Utilities.IsAutoStartEnabled(appName, "\"" + appPath + "\"" + " -min");
+        if (Utilities.MigrateAutoStart(appName, AutoStartCommand + " -min", AutoStartCommand)) { LogEvent("Autostart: alten Eintrag mit \"-min\" umgestellt"); }
+        cbAutostart.Checked = Utilities.IsAutoStartEnabled(appName, AutoStartCommand);
         historyLV.ListViewItemSorter = lviComparer;
         _stationData.ListChanged += StationData_ListChanged;
         _netPreBuff = Bass.BASS_GetConfig(BASSConfig.BASS_CONFIG_NET_PREBUF) / 100f; // 0.75
@@ -1691,6 +1703,23 @@ public partial class FrmMain : Form
         finally { _suppressStationEvents = false; }
     }
 
+    /// <summary>AAC-Variante eines Media-Foundation-Streams für die Infozeile: „AAC“ (LC), „HE-AAC“ (mit SBR) oder „HE-AAC v2“
+    /// (SBR und Parametric Stereo), sonst null. Fast alle Sender kündigen SBR/PS nur implizit an – die AAC-Konfiguration
+    /// nennt dann „LC“. Erkennbar ist HE-AAC daran, dass der Decoder die doppelte Abtastrate des Kerns ausgibt (SBR), HE-AAC v2
+    /// zusätzlich daran, dass aus einem Mono-Kern Stereo wird (PS). Explizit angekündigte Varianten (Objekttyp 5 bzw. 29 in der
+    /// AudioSpecificConfig hinter HEAACWAVEINFO) werden ebenfalls erkannt.</summary>
+    private static string? GetAacVariant(int stream)
+    {
+        if (Bass.BASS_ChannelGetInfo(stream) is not { ctype: BASSChannelType.BASS_CTYPE_STREAM_MF } info) { return null; }
+        var tag = Bass.BASS_ChannelGetTags(stream, BASSTag.BASS_TAG_WAVEFORMAT);
+        if (tag == IntPtr.Zero || Marshal.PtrToStructure<WAVEFORMATEX>(tag) is not { wFormatTag: WAVEFormatTag.MPEG_HEAAC } wf) { return null; }
+        const int ascOffset = 18 + 12; // hinter WAVEFORMATEX (18 Bytes) und HEAACWAVEINFO (12 Bytes) folgt die AudioSpecificConfig
+        var objectType = wf.cbSize > 12 ? Marshal.ReadByte(tag, ascOffset) >> 3 : 0;
+        var sbr = objectType is 5 or 29 || (wf.nSamplesPerSec > 0 && info.freq == wf.nSamplesPerSec * 2);
+        var ps = objectType == 29 || (sbr && wf.nChannels == 1 && info.chans == 2);
+        return ps ? "HE-AAC v2" : sbr ? "HE-AAC" : "AAC";
+    }
+
     private string GetStreamFormatName()  // Streamformatkurzname; ersetzt "???" in der Kanalinfo (lblD3) bei Typen ohne Kurznamen (z. B. FLAC-in-OGG, HLS).
     {
         if (_stream == 0 || Bass.BASS_ChannelGetInfo(_stream) is not { } info) { return string.Empty; }
@@ -1699,8 +1728,8 @@ public partial class FrmMain : Form
             BASSChannelType.BASS_CTYPE_STREAM_MP3 => "MP3",
             BASSChannelType.BASS_CTYPE_STREAM_MP2 => "MP2",
             BASSChannelType.BASS_CTYPE_STREAM_MP1 => "MP1",
-            BASSChannelType.BASS_CTYPE_STREAM_OGG => "OGG",
-            BASSChannelType.BASS_CTYPE_STREAM_OPUS => "OPUS",
+            BASSChannelType.BASS_CTYPE_STREAM_OGG => "Vorbis", // OGG ist nur der Container
+            BASSChannelType.BASS_CTYPE_STREAM_OPUS => "Opus",
             BASSChannelType.BASS_CTYPE_STREAM_FLAC => "FLAC",
             BASSChannelType.BASS_CTYPE_STREAM_FLAC_OGG => "FLAC",
             BASSChannelType.BASS_CTYPE_STREAM_HLS => "HLS",
@@ -1785,15 +1814,15 @@ public partial class FrmMain : Form
         {
             if (cbAutostart.Checked)
             {
-                if (!Utilities.IsAutoStartEnabled(appName, "\"" + appPath + "\"" + " -min"))
+                if (!Utilities.IsAutoStartEnabled(appName, AutoStartCommand))
                 {
-                    Utilities.SetAutoStart(appName, "\"" + appPath + "\"" + " -min");
+                    Utilities.SetAutoStart(appName, AutoStartCommand);
                     StatusStrip_SingleLabel(false, Lng.T("Autorun written to Registry"));
                 }
             }
             else
             {
-                if (Utilities.IsAutoStartEnabled(appName, "\"" + appPath + "\"" + " -min"))
+                if (Utilities.IsAutoStartEnabled(appName, AutoStartCommand))
                 {
                     Utilities.UnSetAutoStart(appName);
                     StatusStrip_SingleLabel(false, Lng.T("Autorun deleted from Registry"));
@@ -3088,13 +3117,11 @@ public partial class FrmMain : Form
             // nach BASS_StreamCreateURL ein. Wurde der Sync erst nach dem Auslesen gesetzt, ging ein Titel, der genau dazwischen
             // eintraf, verloren, und bis zum nächsten Titelwechsel stand „stream“ in der Anzeige.
             _tagInfo = new StreamTags(_url ?? string.Empty);
-            _metaSync = new SYNCPROC(MetaSync);
             if (Bass.BASS_ChannelSetSync(_stream, BASSSync.BASS_SYNC_META, 0, _metaSync, IntPtr.Zero) == 0)
             {
                 Utilities.MsgTaskDialog(this, Lng.T("Setting up a meta synchronizer failed."), "", TaskDialogIcon.Warning);
             }
 
-            _oggSync = new SYNCPROC(OggSync);
             if (Bass.BASS_ChannelSetSync(_stream, BASSSync.BASS_SYNC_OGG_CHANGE, 0, _oggSync, IntPtr.Zero) == 0)
             {
                 LogEvent("Setting up an OGG synchronizer failed: " + Bass.BASS_ErrorGetCode()); // nur relevant für OGG-Streams, daher kein Dialog
@@ -3111,11 +3138,7 @@ public partial class FrmMain : Form
                 lblD3.Text += _tagInfo.Bitrate != 0 ? ", " + _tagInfo.Bitrate.ToString() + " kbit/s" : string.Empty;
                 lblD3.Text += ", 00:00:00";
 
-                if (_tagInfo.ChannelInfo?.ctype == BASSChannelType.BASS_CTYPE_STREAM_MF &&
-                    Marshal.PtrToStructure<WAVEFORMATEX>(Bass.BASS_ChannelGetTags(_stream, BASSTag.BASS_TAG_WAVEFORMAT))?.wFormatTag == WAVEFormatTag.MPEG_HEAAC)
-                {
-                    lblD3.Text = lblD3.Text.Replace("MF", "AAC");
-                }
+                if (GetAacVariant(_stream) is { } aac) { lblD3.Text = lblD3.Text.Replace("MF", aac); } // Media-Foundation-Decoder: AAC, HE-AAC oder HE-AAC v2
 
                 lblD2.Text = _tagInfo.ToString().Replace("&", "&&");
                 MiniPlayer.MpLblD2_Text(lblD2.Text);
@@ -3142,13 +3165,11 @@ public partial class FrmMain : Form
             if (_settings.LogHistory) { AddToHistory(lblD2.Text); }
 
             // Syncs setzen
-            _connectFail = new SYNCPROC(ConnectionSync);
             if (Bass.BASS_ChannelSetSync(_stream, BASSSync.BASS_SYNC_DOWNLOAD | BASSSync.BASS_SYNC_ONETIME, 0, _connectFail, IntPtr.Zero) == 0)
             {
                 Utilities.MsgTaskDialog(this, Lng.T("Setting up a download synchronizer failed."), "", TaskDialogIcon.Warning);
             }
 
-            _deviceFail = new SYNCPROC(DeviceSync);
             if (Bass.BASS_ChannelSetSync(_stream, BASSSync.BASS_SYNC_DEV_FAIL | BASSSync.BASS_SYNC_ONETIME, 0, _deviceFail, IntPtr.Zero) == 0)
             {
                 Utilities.MsgTaskDialog(this, Lng.T("Setting up a device synchronizer failed."), "", TaskDialogIcon.Warning);
@@ -3179,11 +3200,7 @@ public partial class FrmMain : Form
 
                     lblD3.Text = AudioFormatSpacingRegex().Replace(lblD3.Text, "$1 $2");
 
-                    if (info.ctype == BASSChannelType.BASS_CTYPE_STREAM_MF &&
-                        Marshal.PtrToStructure<WAVEFORMATEX>(Bass.BASS_ChannelGetTags(_stream, BASSTag.BASS_TAG_WAVEFORMAT))?.wFormatTag == WAVEFormatTag.MPEG_HEAAC)
-                    {
-                        lblD3.Text = lblD3.Text.Replace("MF", "AAC"); // Media-Foundation-Decoder = AAC (wie im TagInfo-Zweig)
-                    }
+                    if (GetAacVariant(_stream) is { } aac) { lblD3.Text = lblD3.Text.Replace("MF", aac); } // Media-Foundation-Decoder: AAC, HE-AAC oder HE-AAC v2
 
                     lblD3.Text += ", 00:00:00";
                 }
@@ -3449,6 +3466,7 @@ public partial class FrmMain : Form
                 catch (Exception ex) // when (ex is InvalidOperationException or ArgumentNullException or WebException)
                 {
                     btnUpdate.Enabled = true;
+                    if (!string.IsNullOrEmpty(localSetupFile) && File.Exists(localSetupFile)) { try { File.Delete(localSetupFile); } catch (Exception delEx) when (delEx is IOException or UnauthorizedAccessException) { } } // unvollständiges Setup nicht liegen lassen
                     Utilities.ErrTaskDialog(this, ex);
                 }
             }
@@ -4166,19 +4184,26 @@ public partial class FrmMain : Form
         {
             try
             {
-                historyLV.Items.Clear();
+                // Erst vollständig einlesen, dann die Liste ersetzen: Ein Lesefehler lässt den bisherigen Verlauf stehen,
+                // leere oder unlesbare Zeilen werden übersprungen statt den ganzen Import abzubrechen
+                List<ListViewItem> items = [];
+                var skipped = 0;
                 foreach (var line in File.ReadLines(openFileDialog.FileName).Skip(1)) // Alle Zeilen einlesen, erste (Header) überspringen
                 {
+                    if (string.IsNullOrWhiteSpace(line)) { continue; }
                     var values = Utilities.SplitCsvLine(line); // versteht "" und ; im Titel, liest auch ältere Dateien ohne verdoppelte Anführungszeichen
-                    var time = DateTime.ParseExact(values[0], readDateFormat, CultureInfo.InvariantCulture);
+                    if (!DateTime.TryParseExact(values[0], readDateFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var time)) { skipped++; continue; }
                     var item = new ListViewItem(time.ToString("HH:mm:ss"))
                     {
                         Tag = time.ToString(longDateFormat),
                         ToolTipText = values.Count > 1 ? values[1] : string.Empty
                     };
                     for (var i = 1; i < values.Count; i++) { item.SubItems.Add(values[i]); }
-                    historyLV.Items.Add(item);
+                    items.Add(item);
                 }
+                historyLV.Items.Clear();
+                historyLV.Items.AddRange([.. items]);
+                if (skipped > 0) { LogEvent($"LoadHistory: {skipped} unlesbare Zeile(n) in {openFileDialog.FileName} übersprungen"); }
                 histoyClearButton.Enabled = historyExportButton.Enabled = historyLV.Items.Count > 0;
 
             }

@@ -399,6 +399,21 @@ internal partial class Utilities // internal is standard
         return size;
     }
 
+    /// <summary>Ersetzt einen Autostart-Eintrag, der genau <paramref name="oldValue"/> lautet, durch <paramref name="newValue"/>.
+    /// Einträge mit anderem Inhalt (anderer Pfad, z. B. portable Version oder VS-Start aus bin) bleiben unberührt.</summary>
+    /// <returns>true, wenn umgestellt wurde.</returns>
+    public static bool MigrateAutoStart(string appName, string oldValue, string newValue)
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(runLocation, writable: true);
+            if (key?.GetValue(appName) is not string value || !string.Equals(value, oldValue, StringComparison.OrdinalIgnoreCase)) { return false; }
+            key.SetValue(appName, newValue);
+            return true;
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or System.IO.IOException) { return false; } // dann bleibt der alte Eintrag einfach bestehen
+    }
+
     public static void SetAutoStart(string appName, string assemblyLocation)
     {
         using var key = Registry.CurrentUser.CreateSubKey(runLocation);

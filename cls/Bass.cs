@@ -217,16 +217,18 @@ internal sealed class BASS_CHANNELINFO
     public int sample;
     public string filename = string.Empty;
 
-    private const int BASS_SAMPLE_8BITS = 1;
-    private const int BASS_SAMPLE_FLOAT = 0x100;
+    private const int BASS_ORIGRES_FLOAT = 0x10000;
 
-    /// <summary>Kurzbeschreibung wie „MP3, 48000Hz, Stereo, 16bit“ (gleiche Schreibweise wie zuvor mit Bass.Net; frmMain
-    /// formatiert daraus „48 kHz“ und „16 bit“). Unbekannte Typen erscheinen als „???“ – frmMain setzt dort den Formatnamen ein.</summary>
+    /// <summary>Kurzbeschreibung wie „MP3, 48000Hz, Stereo“ oder „FLAC, 44100Hz, Stereo, 24bit“; frmMain formatiert daraus
+    /// „48 kHz“ und „24 bit“. Die Bittiefe erscheint nur, wenn BASS eine Ursprungsauflösung meldet – also bei verlustfreien
+    /// Formaten wie FLAC. Verlustbehaftete Formate (MP3, AAC, Vorbis, Opus) haben keine Bittiefe; die frühere Angabe
+    /// „16bit“ war nur die Ausgabe des Decoders. Unbekannte Typen erscheinen als „???“ – frmMain setzt dort den Formatnamen ein.</summary>
     public override string ToString()
     {
         var channels = chans switch { 1 => "Mono", 2 => "Stereo", _ => chans + " Channels" };
-        var bits = ((int)flags & BASS_SAMPLE_8BITS) != 0 ? 8 : ((int)flags & BASS_SAMPLE_FLOAT) != 0 ? 32 : 16;
-        return $"{TypeName(ctype)}, {freq}Hz, {channels}, {bits}bit";
+        var bits = origres & 0xFFFF; // unteres Wort: Bits je Sample; 0 = nicht definiert
+        var resolution = bits > 0 ? $", {bits}bit" + ((origres & BASS_ORIGRES_FLOAT) != 0 ? " float" : string.Empty) : string.Empty;
+        return $"{TypeName(ctype)}, {freq}Hz, {channels}{resolution}";
     }
 
     private static string TypeName(BASSChannelType type) => type switch
@@ -234,8 +236,8 @@ internal sealed class BASS_CHANNELINFO
         BASSChannelType.BASS_CTYPE_STREAM_MP1 => "MP1",
         BASSChannelType.BASS_CTYPE_STREAM_MP2 => "MP2",
         BASSChannelType.BASS_CTYPE_STREAM_MP3 => "MP3",
-        BASSChannelType.BASS_CTYPE_STREAM_OGG => "OGG",
-        BASSChannelType.BASS_CTYPE_STREAM_OPUS => "OPUS",
+        BASSChannelType.BASS_CTYPE_STREAM_OGG => "Vorbis", // OGG ist nur der Container; BASS meldet diesen Typ für Vorbis
+        BASSChannelType.BASS_CTYPE_STREAM_OPUS => "Opus",
         BASSChannelType.BASS_CTYPE_STREAM_MF => "MF",
         BASSChannelType.BASS_CTYPE_STREAM_AIFF => "AIFF",
         BASSChannelType.BASS_CTYPE_STREAM_CA => "CA",
@@ -513,10 +515,26 @@ internal static partial class Bass
         return true;
     }
 
-    /// <summary>FFT- oder Sampledaten in <paramref name="buffer"/>; Rückgabe -1 bei Fehler.</summary>
+    /// <summary>FFT- oder Sampledaten in <paramref name="buffer"/>; Rückgabe -1 bei Fehler. Prüft vorher, ob der Puffer groß genug
+    /// ist – BASS schreibt sonst ungebremst hinter das Array-Ende (Speicherbeschädigung mit späterem, unklarem Absturz).</summary>
     public static unsafe int BASS_ChannelGetData(int handle, float[] buffer, int length)
     {
+        var needed = FloatsNeeded(handle, unchecked((uint)length));
+        if (buffer.Length < needed) { throw new ArgumentException($"BASS_ChannelGetData: Puffer mit {buffer.Length} Werten, benötigt werden {needed}.", nameof(buffer)); }
         fixed (float* p = buffer) { return ChannelGetDataNative(handle, p, unchecked((uint)length)); }
+    }
+
+    /// <summary>Anzahl float-Werte, die BASS_ChannelGetData für <paramref name="length"/> schreibt (bass.h: BASS_DATA_FFT…).</summary>
+    private static long FloatsNeeded(int handle, uint length)
+    {
+        const uint fftFlag = 0x80000000, fftIndividual = 0x10, fftComplex = 0x80, fftNyquist = 0x100;
+        if ((length & fftFlag) == 0) { return ((length & 0x0FFFFFFF) + 3) / 4; } // Sampledaten: Länge in Bytes
+        var size = length & 0xF;
+        var count = size switch { <= 6 => 128L << (int)size, 10 => 16384, _ => throw new ArgumentOutOfRangeException(nameof(length), "unbekannte FFT-Größe") };
+        if ((length & fftNyquist) != 0) { count++; }
+        if ((length & fftComplex) != 0) { count *= 4; } // Real- und Imaginärteil des vollständigen Ergebnisses: vierfache Menge (BASS-Doku)
+        if ((length & fftIndividual) != 0) { count *= Math.Max(1, BASS_ChannelGetInfo(handle)?.chans ?? 1); }
+        return count;
     }
 
     /// <summary>Pegel: linker Kanal im unteren, rechter im oberen 16-Bit-Wort (0…32768); -1 bei Fehler.</summary>
