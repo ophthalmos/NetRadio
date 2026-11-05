@@ -392,3 +392,5 @@ FodyWeavers.xsd
 # Persönliche Claude-Code-Einstellungen (nicht auf GitHub)
 .claude/settings.local.json
 /NetRadio261.pdf
+/check-lng.ps1
+/winget-release.ps1
