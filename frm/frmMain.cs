@@ -142,15 +142,10 @@ public partial class FrmMain : Form
     private bool _playWakeFromSleep = false;
     private long accumulatedTicks;
     private readonly DataTable? tableActions = new();
-    private static readonly System.Windows.Forms.Timer timerAction1 = new();
-    private static readonly System.Windows.Forms.Timer timerAction2 = new();
-    private static readonly System.Windows.Forms.Timer timerAction3 = new();
-    private static readonly System.Windows.Forms.Timer timerAction4 = new();
-    private static readonly System.Windows.Forms.Timer timerAction5 = new();
-    private static readonly System.Windows.Forms.Timer timerAction6 = new();
-    private static readonly System.Windows.Forms.Timer timerAction7 = new();
-    private static readonly System.Windows.Forms.Timer timerAction8 = new();
-    private static readonly System.Windows.Forms.Timer timerAction9 = new();
+    // Ein Zeitgeber je Aufgabe im Zeitplan (Index = Zeile in tableActions); der Zeitplan-Dialog bietet ebenso viele Zeilen an
+    private static readonly System.Windows.Forms.Timer[] actionTimers = [.. Enumerable.Range(0, 9).Select(static _ => new System.Windows.Forms.Timer())];
+    private bool _recordWhenStarted; // geplante Aufnahme: starten, sobald der gerade aufgebaute Stream läuft (StartPlaying)
+    private string _recordingStation = string.Empty; // Sendername für den Dateinamen der laufenden Aufnahme
     private SplashForm? frmSplash = null;
     private readonly string readDateFormat = "yyyy-MM-dd HH:mm:ss:fff"; // wird innerhalb der History-CSV-Dateien verwendet
     private readonly string longDateFormat = "yyyyMMddHHmmssfff";      // _settings.LastUpdateSearch, ListViewItem.Tag (CListViewItemComparer)
@@ -184,14 +179,7 @@ public partial class FrmMain : Form
             var name = $"rbtn{i + 1:D2}";
             if (tcMain.TabPages[0].Controls[name] is RadioButton rb) { _stationButtons[i] = rb; }
         }
-        timerAction1.Tick += new EventHandler(OnTimedEvent);
-        timerAction2.Tick += new EventHandler(OnTimedEvent);
-        timerAction3.Tick += new EventHandler(OnTimedEvent);
-        timerAction4.Tick += new EventHandler(OnTimedEvent);
-        timerAction5.Tick += new EventHandler(OnTimedEvent);
-        timerAction6.Tick += new EventHandler(OnTimedEvent);
-        timerAction7.Tick += new EventHandler(OnTimedEvent);
-        timerAction8.Tick += new EventHandler(OnTimedEvent);
+        foreach (var timer in actionTimers) { timer.Tick += OnTimedEvent; } // bisher fehlte der neunte Zeitgeber, Aufgabe 9 lief nie
         statusStrip.Renderer = new AutoEllipsisToolStripRenderer();
         _myUserAgentPtr = Marshal.StringToHGlobalAnsi(_myUserAgent);
         CreateLogFile();
@@ -437,6 +425,18 @@ public partial class FrmMain : Form
 
     private Station ReadStationFromDgv(int number) => _stationData[number - 1].ToStation(number);
 
+    /// <summary>Sender zu einem Kurznamen aus dem Zeitplan (gespeichert als <see cref="Utilities.StationShort"/> ohne Knopf-Escaping), sonst null.</summary>
+    private Station? FindStationByShortName(string? shortName)
+    {
+        if (string.IsNullOrEmpty(shortName)) { return null; }
+        for (var i = 1; i <= stationSum; i++)
+        {
+            var station = ReadStationFromDgv(i);
+            if (station.IsValid && Utilities.StationShort(station.Name).Equals(shortName, StringComparison.Ordinal)) { return station; }
+        }
+        return null;
+    }
+
     private void SelectStation(Station? station, bool forcePlay = false)
     {
         if (_suppressStationEvents) { return; }
@@ -534,7 +534,7 @@ public partial class FrmMain : Form
                     var downloadPath = NativeMethods.GetKnownFolderPath(new Guid("374DE290-123F-4565-9164-39C4925E467B"));
 
                     var timestamp = DateTime.Now.ToString(shortDateFormat);
-                    _downloadFileName = Path.Combine(downloadPath, $"{appName}_{timestamp}.mp3");
+                    _downloadFileName = Path.Combine(downloadPath, $"{appName}_{_recordingStation}{(_recordingStation.Length > 0 ? "_" : "")}{timestamp}.mp3");
 
                     switch (Bass.BASS_ChannelGetInfo(_stream)?.ctype)
                     {
@@ -2968,6 +2968,8 @@ public partial class FrmMain : Form
         _startPlayingCts?.Dispose();
         var cts = _startPlayingCts = new CancellationTokenSource();
         var token = cts.Token;
+        var recordWhenStarted = _recordWhenStarted; // geplante Aufnahme gilt nur für diesen Start
+        _recordWhenStarted = false;
 
         _playWakeFromSleep = false;
 
@@ -3170,6 +3172,11 @@ public partial class FrmMain : Form
             Bass.BASS_ChannelPlay(_stream, false);
 
             miniPlayer.MpBtnPlay.Enabled = btnPlayStop.Enabled = btnIncrease.Enabled = btnDecrease.Enabled = btnReset.Enabled = btnRecord.Enabled = true;
+            if (recordWhenStarted && !_recording)
+            {
+                StartRecording(); // geplante Aufnahme: erst jetzt, vorher lief der Stream noch nicht
+                LogEvent("Scheduled recording started");
+            }
 
             // GUI Updates nach erfolgreichem Start
             if (tagID > 0 && tagID <= _stationData.Count && Bass.BASS_ChannelGetInfo(_stream) is { filename.Length: > 0 } info)
@@ -3234,14 +3241,19 @@ public partial class FrmMain : Form
             lblD4.Text = _downloadFileName;
             lblD4.Cursor = Cursors.Hand;
         }
-        else if (Bass.BASS_ChannelIsActive(_stream) == BASSActive.BASS_ACTIVE_PLAYING)
-        {
-            _recording = true;
-            currPlayingTime = TimeSpan.Zero; //  Bass.BASS_ChannelSetPosition(_stream, Bass.BASS_ChannelSeconds2Bytes(_stream, 00.00));
-            btnRecord.Image = Properties.Resources.stop_white;
-            lblD4.ForeColor = btnRecord.BackColor = Color.Maroon;
-        }
+        else if (Bass.BASS_ChannelIsActive(_stream) == BASSActive.BASS_ACTIVE_PLAYING) { StartRecording(); }
         else { Console.Beep(); }
+    }
+
+    /// <summary>Schaltet die Aufnahme ein; MyDownloadProc legt die Datei beim nächsten Datenblock an. Der Stream muss laufen
+    /// oder gerade gestartet worden sein (geplante Aufnahme: der Puffer füllt sich noch, Daten kommen aber schon an).</summary>
+    private void StartRecording()
+    {
+        _recordingStation = Utilities.FileNamePart(Utilities.StationShort(_selectedStation?.Name));
+        _recording = true;
+        currPlayingTime = TimeSpan.Zero; //  Bass.BASS_ChannelSetPosition(_stream, Bass.BASS_ChannelSeconds2Bytes(_stream, 00.00));
+        btnRecord.Image = Properties.Resources.stop_white;
+        lblD4.ForeColor = btnRecord.BackColor = Color.Maroon;
     }
 
     private void DisplayLabel_MouseClick(object sender, MouseEventArgs e)
@@ -3793,85 +3805,43 @@ public partial class FrmMain : Form
     private void PrepareActions()
     {
         if (tableActions == null || tableActions.Rows.Count == 0) { return; }
-        for (var i = 0; i < tableActions.Rows.Count; i++)
+        for (var i = 0; i < tableActions.Rows.Count && i < actionTimers.Length; i++)
         {
-            if (tableActions.Rows[i].Field<bool>("Enabled")) //) && rgxValidTime.Match(tableActions.Rows[i].Field<string>("Time")).Success)
-            {
-
-                var nowTime = DateTime.Now;
-                var timeField = tableActions.Rows[i].Field<string>("Time");
-                if (timeField != null)
-                {
-                    var jobHour = int.TryParse(timeField.Split(':').FirstOrDefault(), out var intH) ? intH : -1;
-                    var jobMinu = int.TryParse(timeField.Split(':').LastOrDefault(), out var intM) ? intM : -1;
-                    if (jobHour < 0 || jobMinu < 0)
-                    {
-                        Utilities.MsgTaskDialog(this, string.Format(Lng.T("Task #{0} is not executed because the time specification is incorrect."), i));
-                        continue;
-                    }
-                    DateTime jobTime = new(nowTime.Year, nowTime.Month, nowTime.Day, jobHour, jobMinu, 0);
-                    if (nowTime > jobTime) { jobTime = jobTime.AddDays(1); }
-                    var tickTime = (int)(jobTime - nowTime).TotalMilliseconds; // double
-                    switch (i)
-                    {
-                        case 0:
-                            timerAction1.Interval = tickTime;
-                            timerAction1.Start();
-                            break;
-                        case 1:
-                            timerAction2.Interval = tickTime;
-                            timerAction2.Start();
-                            break;
-                        case 2:
-                            timerAction3.Interval = tickTime;
-                            timerAction3.Start();
-                            break;
-                        case 3:
-                            timerAction4.Interval = tickTime;
-                            timerAction4.Start();
-                            break;
-                        case 4:
-                            timerAction5.Interval = tickTime;
-                            timerAction5.Start();
-                            break;
-                        case 5:
-                            timerAction6.Interval = tickTime;
-                            timerAction6.Start();
-                            break;
-                        case 6:
-                            timerAction7.Interval = tickTime;
-                            timerAction7.Start();
-                            break;
-                        case 7:
-                            timerAction8.Interval = tickTime;
-                            timerAction8.Start();
-                            break;
-                        case 8:
-                            timerAction9.Interval = tickTime;
-                            timerAction9.Start();
-                            break;
-                    }
-                }
-            }
+            if (tableActions.Rows[i].Field<bool>("Enabled")) { ArmAction(i, TimeSpan.Zero); }
         }
+    }
+
+    /// <summary>Stellt den Zeitgeber der Aufgabe <paramref name="i"/> auf ihren nächsten Termin (heute oder morgen). Liegt der Termin
+    /// weniger als <paramref name="minLead"/> voraus, gilt der nächste Tag – nach dem Auslösen verhindert das ein zweites Auslösen in
+    /// derselben Minute, weil WinForms-Zeitgeber auch ein paar Millisekunden zu früh feuern können.</summary>
+    private void ArmAction(int i, TimeSpan minLead)
+    {
+        var timeField = tableActions?.Rows[i].Field<string>("Time");
+        if (timeField == null) { return; }
+        var jobHour = int.TryParse(timeField.Split(':').FirstOrDefault(), out var intH) ? intH : -1;
+        var jobMinu = int.TryParse(timeField.Split(':').LastOrDefault(), out var intM) ? intM : -1;
+        if (jobHour is < 0 or > 23 || jobMinu is < 0 or > 59)
+        {
+            Utilities.MsgTaskDialog(this, string.Format(Lng.T("Task #{0} is not executed because the time specification is incorrect."), i + 1));
+            return;
+        }
+        var nowTime = DateTime.Now;
+        DateTime jobTime = new(nowTime.Year, nowTime.Month, nowTime.Day, jobHour, jobMinu, 0);
+        if (jobTime - nowTime < minLead || nowTime > jobTime) { jobTime = jobTime.AddDays(1); }
+        actionTimers[i].Interval = Math.Max(1, (int)(jobTime - nowTime).TotalMilliseconds);
+        actionTimers[i].Start();
     }
 
     private void OnTimedEvent(object? sender, EventArgs e)
     {
-        if (sender == null || tableActions == null) { return; } // || tableActions.Rows.Count == 0
-        var num = 0;
-        ((System.Windows.Forms.Timer)sender).Stop();
-        if (sender == timerAction1) { num = 0; }
-        else if (sender == timerAction2) { num = 1; }
-        else if (sender == timerAction3) { num = 2; }
-        else if (sender == timerAction4) { num = 3; }
-        else if (sender == timerAction5) { num = 4; }
-        else if (sender == timerAction6) { num = 5; }
-        else if (sender == timerAction7) { num = 6; }
-        else if (sender == timerAction8) { num = 7; }
-        else if (sender == timerAction9) { num = 8; }
+        if (sender is not System.Windows.Forms.Timer timer || tableActions == null) { return; }
+        timer.Stop();
+        var num = Array.IndexOf(actionTimers, timer);
+        if (num < 0 || num >= tableActions.Rows.Count) { return; }
 
-        if (!_settings.RepeatActionsDaily) { tableActions.Rows[num][0] = false; } // Aufgabe deaktivieren
+        // Täglich wiederholen: gleich für morgen neu stellen – bisher blieb der Zeitgeber gestoppt, die Wiederholung kam erst nach einem Neustart
+        if (_settings.RepeatActionsDaily) { ArmAction(num, TimeSpan.FromMinutes(1)); }
+        else { tableActions.Rows[num][0] = false; } // Aufgabe deaktivieren
         if (!tableActions.AsEnumerable().Any(row => row.Field<bool>("Enabled") == true)) { cbActions.Checked = false; }
 
         if (tcMain.SelectedIndex != 0) { tcMain.SelectedIndex = 0; }
@@ -3879,23 +3849,31 @@ public partial class FrmMain : Form
         var tableAction = tableActions.Rows[num][1].ToString();
         if (!string.IsNullOrEmpty(tableAction))
         {
+            var playing = Bass.BASS_ChannelIsActive(_stream) == BASSActive.BASS_ACTIVE_PLAYING;
             if (tableAction.Equals(Utilities.TaskNames[0], StringComparison.Ordinal)) // "Start playing"
             {
-                using var button = tcMain.TabPages[0].Controls.OfType<RadioButton>().FirstOrDefault(y => y.Text.Equals(tableActions.Rows[num][2].ToString(), StringComparison.Ordinal));
-                if (button != null) { button.Checked = true; }
+                // Bisher per „using var button“ gesucht: Das entsorgte den Senderknopf nach dem Start, er verschwand aus dem Fenster
+                if (FindStationByShortName(tableActions.Rows[num][2].ToString()) is { } station) { SelectStation(station, forcePlay: !playing); }
                 else { Utilities.MsgTaskDialog(this, Lng.T("Station not found.")); }
             }
             else if (tableAction.Equals(Utilities.TaskNames[1])) // "Stop playing"
             {
-                if (Bass.BASS_ChannelIsActive(_stream) == BASSActive.BASS_ACTIVE_PLAYING) { BtnPlayStop_Click(null!, null!); }
+                if (playing) { BtnPlayStop_Click(null!, null!); }
             }
             else if (tableAction.Equals(Utilities.TaskNames[2])) // "Start recording"
             {
                 if (!_recording)
                 {
-                    var button = tcMain.TabPages[0].Controls.OfType<RadioButton>().FirstOrDefault(y => y.Text.Equals(tableActions.Rows[num][2].ToString()));
-                    button?.Checked = true; // löst StartPlaying aus
-                    BtnRecord_Click(null!, null!);
+                    var station = FindStationByShortName(tableActions.Rows[num][2].ToString());
+                    if (playing && (station is null || station.Number == _selectedStation?.Number)) { StartRecording(); } // läuft schon
+                    else if (station is not null)
+                    {
+                        // Der Senderstart läuft im Hintergrund weiter; aufgenommen wird, sobald StartPlaying den Stream gestartet hat.
+                        // Bisher wurde sofort aufgenommen – der Stream lief da noch nicht, die Aufnahme brach mit einem Piepton ab.
+                        _recordWhenStarted = true;
+                        SelectStation(station, forcePlay: true);
+                    }
+                    else { Utilities.MsgTaskDialog(this, Lng.T("Station not found.")); }
                 }
             }
             else if (tableAction.Equals(Utilities.TaskNames[3])) // "Stop recording"
@@ -3966,15 +3944,8 @@ public partial class FrmMain : Form
     {
         if (tableActions == null) { return; }
         for (var i = 0; i < tableActions.Rows.Count; i++) { tableActions.Rows[i][0] = false; }
-        timerAction1?.Stop();
-        timerAction2?.Stop();
-        timerAction3?.Stop();
-        timerAction4?.Stop();
-        timerAction5?.Stop();
-        timerAction6?.Stop();
-        timerAction7?.Stop();
-        timerAction8?.Stop();
-        timerAction9?.Stop();
+        foreach (var timer in actionTimers) { timer.Stop(); }
+        _recordWhenStarted = false;
     }
 
     private void LinkLabel1_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e) => Utilities.StartLink(this, "https://github.com/ophthalmos/NetRadio");

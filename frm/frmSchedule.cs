@@ -51,7 +51,19 @@ public partial class FrmSchedule : Form
         });
         aLV.Items.Clear();
         aLV.Items.AddRange(items); // Sortierte Elemente in das ListView übertragen
+        SelectFirstEmptyRow();
         lblRepeat.Visible = cbRepeatActionsDaily.Checked && ContainsTextInCheckedItems(aLV) > 0;
+    }
+
+    /// <summary>Markiert die erste freie Zeile, damit „Edit“ eine neue Aufgabe anlegt. Bisher blieb die erste bzw. zuletzt bearbeitete
+    /// Aufgabe markiert, und ein erneutes „Edit“ überschrieb sie – für Anwender sah es aus, als ließe sich nur eine Aufgabe planen.
+    /// Eine vorhandene Aufgabe ändert man, indem man sie anklickt. Sind alle Zeilen belegt, bleibt die erste markiert.</summary>
+    private void SelectFirstEmptyRow()
+    {
+        if (aLV.Items.Count == 0) { return; }
+        var row = aLV.Items.Cast<ListViewItem>().FirstOrDefault(static item => string.IsNullOrEmpty(item.SubItems[1].Text)) ?? aLV.Items[0];
+        row.Selected = row.Focused = true;
+        row.EnsureVisible();
     }
 
 
@@ -84,8 +96,9 @@ public partial class FrmSchedule : Form
             }
             else
             {
-                frmTask.NUDHH.Text = DateTime.Now.Hour.ToString("D2");
-                frmTask.NUDMM.Text = DateTime.Now.AddMinutes(1).Minute.ToString("D2");
+                var next = DateTime.Now.AddMinutes(1); // Stunde und Minute aus demselben Zeitpunkt: um xx:59 sonst die vergangene volle Stunde
+                frmTask.NUDHH.Text = next.Hour.ToString("D2");
+                frmTask.NUDMM.Text = next.Minute.ToString("D2");
             }
 
 
@@ -104,7 +117,7 @@ public partial class FrmSchedule : Form
                 aLV.SelectedItems[0].SubItems[2].Text = frmTask.CmBxStations.Text; // short station text
 
                 aLV.SelectedItems[0].SubItems[3].Text = frmTask.NUDHH.Value.ToString().PadLeft(2, '0') + ":" + frmTask.NUDMM.Value.ToString().PadLeft(2, '0');
-
+                SelectFirstEmptyRow(); // das nächste „Edit“ legt eine weitere Aufgabe an, statt diese zu überschreiben
             }
         }
     }

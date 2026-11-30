@@ -14,11 +14,11 @@
     <StartupObject>NetRadio.Program</StartupObject>
     <Title>NetRadio</Title>
     <Description>NetRadio</Description>
-    <AssemblyVersion>2.6.1</AssemblyVersion>
-    <FileVersion>2.6.1</FileVersion>
+    <AssemblyVersion>2.6.2</AssemblyVersion>
+    <FileVersion>2.6.2</FileVersion>
     <SourceRevisionId>build$([System.DateTime]::UtcNow.ToString("yyyyMMddHHmmss"))</SourceRevisionId>
     <Copyright>(c) 2026 by W. Happe, GPL v3</Copyright>
-    <Version>2.6.1</Version>
+    <Version>2.6.2</Version>
     <GenerateResourceWarnOnBinaryFormatterUse>false</GenerateResourceWarnOnBinaryFormatterUse>
     <SatelliteResourceLanguages>de;es;fr</SatelliteResourceLanguages>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>

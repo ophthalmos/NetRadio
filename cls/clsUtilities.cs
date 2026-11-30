@@ -329,6 +329,18 @@ internal partial class Utilities // internal is standard
         return MultipleSpacesRegex().Replace(caption, " "); // doppelte Leerzeichen entfernen
     }
 
+    /// <summary>Text als Teil eines Dateinamens: ungültige Zeichen werden zu „_“, Leerzeichen und Punkte am Rand entfallen,
+    /// höchstens <paramref name="maxLength"/> Zeichen. Leer bleibt leer.</summary>
+    public static string FileNamePart(string? text, int maxLength = 60)
+    {
+        if (string.IsNullOrWhiteSpace(text)) { return string.Empty; }
+        var invalid = System.IO.Path.GetInvalidFileNameChars();
+        var chars = text.ToCharArray();
+        for (var i = 0; i < chars.Length; i++) { if (Array.IndexOf(invalid, chars[i]) >= 0) { chars[i] = '_'; } }
+        var result = new string(chars).Trim().Trim('.').Trim();
+        return result.Length > maxLength ? result[..maxLength].TrimEnd(' ', '.') : result;
+    }
+
     public static string StationShort(string? s, bool button = false)
     {
         if (string.IsNullOrEmpty(s)) { return string.Empty; }
