@@ -4107,13 +4107,33 @@ public partial class FrmMain : Form
 
     private static readonly Lock _logLock = new(); // LogEvent wird auch aus BASS-Callbacks/async-Kontexten aufgerufen
 
+    /// <summary>Protokolldatei dieser Sitzung (AppData oder im Portable-Modus neben der EXE); für den zentralen Fehlerfänger in Program.</summary>
+    internal static string? CurrentLogPath { get; private set; }
+
     public void CreateLogFile()
     {
+        CurrentLogPath = logPath;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(logPath) ?? "");
             if (File.Exists(logPath)) { File.Copy(logPath, Path.ChangeExtension(logPath, ".log.bak"), true); } // Log der letzten Sitzung aufheben
             File.WriteAllText(logPath, string.Empty, Encoding.UTF8); // Datei leeren/anlegen
+        }
+        catch { /* Logging darf das Programm nie beeinträchtigen */ }
+    }
+
+    /// <summary>Schreibt eine Zeile ins Protokoll dieser Sitzung, ohne ein FrmMain-Objekt zu brauchen: für Fehler, die schon vor oder
+    /// außerhalb des Hauptfensters auftreten. Vor dem ersten CreateLogFile landet die Zeile im üblichen Protokoll unter AppData.</summary>
+    internal static void LogStatic(string message)
+    {
+        var path = CurrentLogPath ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), appName, appName + ".log");
+        try
+        {
+            lock (_logLock)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path) ?? "");
+                File.AppendAllText(path, $"{DateTime.Now:yyyyMMdd-HHmmss.fff} | {message}{Environment.NewLine}", Encoding.UTF8);
+            }
         }
         catch { /* Logging darf das Programm nie beeinträchtigen */ }
     }
